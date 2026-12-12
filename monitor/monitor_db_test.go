@@ -82,7 +82,9 @@ func TestPlanDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.loadTargets(t)
-	if len(e.targets) != 6 { // four endpoints, the zone, and the login host's identity provider; nothing of Ledger's
+	// Four endpoints, the zone, the login host's identity provider, and (Stage
+	// 7) a DNS target for each endpoint's host and for the zone; nothing of Ledger's.
+	if len(e.targets) != 11 || e.targets["payroll-co.com/fp"] == 0 || e.targets["sftp.payroll-co.com/fp"] == 0 {
 		t.Fatalf("targets %v", e.targets)
 	}
 	again, err := p.PlanDay(context.Background(), e.day)
@@ -111,10 +113,25 @@ func TestPlanDay(t *testing.T) {
 		}
 	}
 	for k, want := range map[string]int{"api.payroll-co.com/tls P1a": 3, "api.payroll-co.com/tls P1b": 1, "sftp.payroll-co.com/ssh SSH": 1,
-		"mx1.payroll-co.com/smtp MX": 1, "payroll-co.com/dnssec DNSKEY": 1, "login.payroll-co.com/oidc OIDC": 1} {
+		"mx1.payroll-co.com/smtp MX": 1, "payroll-co.com/dnssec DNSKEY": 1, "login.payroll-co.com/oidc OIDC": 1,
+		"api.payroll-co.com/fp FP": 1, "sftp.payroll-co.com/fp FP": 1} {
 		if per[k] != want {
 			t.Errorf("%s: %d jobs, want %d", k, per[k], want)
 		}
+	}
+	// The zone's name servers and mail exchangers once a week, connection-free.
+	week := 0
+	for d := 0; d < 7; d++ {
+		week += len(PlanFPZone(e.targets["payroll-co.com/fp"], e.day.AddDate(0, 0, d)))
+		if js := PlanFPZone(e.targets["payroll-co.com/fp"], e.day.AddDate(0, 0, d)); len(js) == 1 && (js[0].Conns != 0 || js[0].Arg != probemsg.ArgZone) {
+			t.Errorf("zone job %+v", js[0])
+		}
+	}
+	if week < 1 || week > 2 {
+		t.Errorf("%d zone jobs in seven days", week)
+	}
+	if per["api.payroll-co.com/fp FP"] != 1 || conns["api.payroll-co.com/fp"] != 0 {
+		t.Errorf("DNS jobs make no connection: %d connections", conns["api.payroll-co.com/fp"])
 	}
 }
 
@@ -180,8 +197,11 @@ func TestDispatch(t *testing.T) {
 		if err := g.Validate(); err != nil {
 			t.Errorf("sent an invalid group: %v", err)
 		}
-		if g.Mon.Host == "api.payroll-co.com" && (!g.Mon.CDN || g.Mon.Addr != "192.0.2.80") {
+		if g.Mon.Host == "api.payroll-co.com" && g.Mon.Protocol == probemsg.ProtoTLS && (!g.Mon.CDN || g.Mon.Addr != "192.0.2.80") {
 			t.Errorf("CDN address not marked: %+v", g.Mon)
+		}
+		if g.Mon.Protocol == probemsg.ProtoFP && (g.Mon.Addr != "" || g.Mon.Port != 0) {
+			t.Errorf("a DNS group carries an address: %+v", g.Mon)
 		}
 		if g.Mon.Protocol == probemsg.ProtoOIDC && (len(g.Mon.Domains) != 1 || g.Mon.Domains[0] != "payroll-co.com") {
 			t.Errorf("identity provider's domains %v", g.Mon.Domains)

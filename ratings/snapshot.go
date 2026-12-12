@@ -99,7 +99,8 @@ func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier
 	// fresher than e4.Fresh at the snapshot's date. A supplier's own run of
 	// the on-premises bundle (Stage 6, E3) is shown, not counted.
 	rs, err := tx.QueryContext(ctx, `SELECT e.host, e.port, e.protocol, coalesce(er.role, e.role), e.attribution, e.tenant_id IS NOT NULL, e.edge, e.browser_facing,
-		e.origin_leg, os.majority, os.observed_at, df.x_years::float8, ev.observation, ev.checked_at, er.role IS NOT NULL, mtc.detail
+		e.origin_leg, os.majority, os.observed_at, df.x_years::float8, ev.observation, ev.checked_at, er.role IS NOT NULL, mtc.detail,
+		coalesce(cdn.provider, '')
 		FROM pqr.endpoint e
 		LEFT JOIN pqr.endpoint_role er ON er.endpoint_id = e.id AND er.tenant_id = $1
 		LEFT JOIN pqr.target t ON t.host = e.host AND t.port = e.port AND t.protocol = e.protocol
@@ -111,6 +112,8 @@ func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier
 		  ORDER BY he.checked_at DESC LIMIT 1) ev ON true
 		LEFT JOIN LATERAL (SELECT o.detail FROM pqr.observation o WHERE o.target_id = t.id AND o.probe = 'MTC' AND o.outcome = 'ok'
 		    AND o.at <= $3 AND o.at > $3 - interval '14 days' ORDER BY o.at DESC LIMIT 1) mtc ON true
+		LEFT JOIN LATERAL (SELECT f.provider FROM pqr.fp_edge f WHERE f.subject = e.host AND f.kind = 'host' AND f.category = 'cdn'
+		    AND f.confidence >= 0.5 AND f.observed_at <= $3 ORDER BY f.confidence DESC, f.provider LIMIT 1) cdn ON true
 		WHERE e.supplier_id = $2 AND e.removed_at IS NULL AND (e.tenant_id IS NULL OR e.tenant_id = $1)
 		  AND NOT EXISTS (SELECT 1 FROM pqr.endpoint_exclusion x WHERE x.tenant_id = $1 AND x.endpoint_id = e.id)
 		ORDER BY e.host, e.port, e.protocol, e.tenant_id NULLS FIRST`, tenant, supplier, in.Snapshot.AsOf)
@@ -124,14 +127,21 @@ func buildEndpoints(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier
 		var port, originLeg int
 		var declared, edge, browser, confirmed bool
 		var majority, signed, mtcObs []byte
+		var cdn string
 		var observed, signedAt sql.NullTime
 		var flow sql.NullFloat64
 		if err := rs.Scan(&host, &port, &proto, &role, &attr, &declared, &edge, &browser, &originLeg, &majority, &observed, &flow,
-			&signed, &signedAt, &confirmed, &mtcObs); err != nil {
+			&signed, &signedAt, &confirmed, &mtcObs, &cdn); err != nil {
 			return err
 		}
 		e := score.Endpoint{ID: EndpointID(host, port, proto), Omega: evidence.Omega(role), Attribution: evidence.Attribution(attr),
 			Declared: declared, Confirmed: confirmed, Edge: edge, OriginLeg: score.Grade(originLeg), BrowserFacing: browser && proto == "tls"}
+		// Stage 7: the CDN the fourth-party graph sees in front, at
+		// confidence 0.5 or more. Method 1.3 discounts the endpoint as an
+		// edge until the origin leg has evidence; earlier methods ignore it.
+		if proto == "tls" {
+			e.CDN = cdn
+		}
 		if len(majority) > 0 && observed.Valid {
 			var o monitor.Obs
 			if err := json.Unmarshal(majority, &o); err != nil {

@@ -1,5 +1,6 @@
 {{template "head" .}}
 <h1>Suppliers</h1>
+<p class="note"><a href="/app/fourth-parties">The providers behind them</a> (fourth parties), where your plan includes it.</p>
 <table class="list">
 <tr><th>Supplier</th><th>Domain</th><th>Tier</th><th>Service</th><th>Endpoints</th><th>Last request</th><th>Band</th><th>Score</th><th>Coverage</th></tr>
 {{range .Data}}<tr><td><a href="/app/suppliers/{{.ID}}">{{if .Label}}{{.Label}}{{else}}{{.Name}}{{end}}</a></td><td>{{.Domain}}</td><td>{{.Tier}}</td><td>{{.Kind}}</td><td>{{.Endpoints}}</td>

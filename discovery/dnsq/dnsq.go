@@ -21,7 +21,9 @@ import (
 // Record types.
 const (
 	TypeA     = 1
+	TypeNS    = 2
 	TypeCNAME = 5
+	TypeMX    = 15
 	TypeAAAA  = 28
 	typeOPT   = 41
 )
@@ -91,6 +93,43 @@ func (c *Client) Lookup(ctx context.Context, name string) (Answer, error) {
 		}
 	}
 	return a, nil
+}
+
+// Names returns the NS or MX targets of name (qtype TypeNS or TypeMX), in
+// the order the resolver gave them, after any CNAME at name. A name that
+// does not exist, or has none, gives none.
+func (c *Client) Names(ctx context.Context, name string, qtype uint16) ([]string, error) {
+	if qtype != TypeNS && qtype != TypeMX {
+		return nil, fmt.Errorf("dns: Names takes NS or MX, not type %d", qtype)
+	}
+	name = strings.TrimSuffix(strings.ToLower(name), ".")
+	msg, err := c.exchange(ctx, name, qtype)
+	if err != nil {
+		return nil, err
+	}
+	r, err := Parse(msg)
+	if err != nil {
+		return nil, err
+	}
+	switch r.RCode {
+	case 0:
+	case 3:
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("%w: rcode %d for %s", ErrServFail, r.RCode, name)
+	}
+	chain, _ := r.Follow(name, qtype)
+	owner := name
+	if len(chain) > 0 {
+		owner = chain[len(chain)-1]
+	}
+	var out []string
+	for _, rr := range r.Answers {
+		if rr.Type == qtype && rr.Name == owner && rr.Target != "" {
+			out = append(out, rr.Target)
+		}
+	}
+	return out, nil
 }
 
 func (c *Client) server() (string, error) {
@@ -200,10 +239,11 @@ func Query(id uint16, name string, qtype uint16) ([]byte, error) {
 
 // RR is one answer record.
 type RR struct {
-	Name  string
-	Type  uint16
-	Addr  netip.Addr // A or AAAA
-	Alias string     // CNAME target
+	Name   string
+	Type   uint16
+	Addr   netip.Addr // A or AAAA
+	Alias  string     // CNAME target
+	Target string     // NS or MX target (Stage 7, the fourth-party graph)
 }
 
 // Response is a parsed answer section.
@@ -261,6 +301,16 @@ func Parse(msg []byte) (Response, error) {
 		case TypeCNAME:
 			if t, _, err := readName(msg, rd); err == nil {
 				rr.Alias = t
+			}
+		case TypeNS:
+			if t, _, err := readName(msg, rd); err == nil {
+				rr.Target = t
+			}
+		case TypeMX:
+			if rdl > 2 {
+				if t, _, err := readName(msg, rd+2); err == nil {
+					rr.Target = t
+				}
 			}
 		}
 		r.Answers = append(r.Answers, rr)

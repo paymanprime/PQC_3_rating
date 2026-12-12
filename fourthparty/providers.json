@@ -1,0 +1,47 @@
+[
+ {
+  "provider": "cloudflare",
+  "name": "Cloudflare",
+  "category": "cdn",
+  "origin_leg": "preferred",
+  "note": "Offers X25519MLKEM768 to origins and prefers it when the origin supports it.",
+  "source": "https://developers.cloudflare.com/ssl/post-quantum-cryptography/pqc-to-origin/",
+  "checked": "2026-12-10"
+ },
+ {
+  "provider": "fastly",
+  "name": "Fastly",
+  "category": "cdn",
+  "origin_leg": "setting",
+  "note": "Offers hybrid key exchange to origins as a setting since January 2026.",
+  "source": "https://www.fastly.com/blog/post-quantum-key-exchange-origins/",
+  "checked": "2026-12-10"
+ },
+ {
+  "provider": "aws-cloudfront",
+  "name": "Amazon CloudFront",
+  "category": "cdn",
+  "origin_leg": "unknown",
+  "note": "The announcement covers viewer-to-edge connections; nothing published on the origin leg.",
+  "source": "https://aws.amazon.com/about-aws/whats-new/2025/09/amazon-cloudfront-TLS-policy-post-quantum-support",
+  "checked": "2026-12-10"
+ },
+ {
+  "provider": "akamai",
+  "name": "Akamai",
+  "category": "cdn",
+  "origin_leg": "unknown",
+  "note": "Not yet reviewed.",
+  "source": "",
+  "checked": "2026-12-10"
+ },
+ {
+  "provider": "azure-front-door",
+  "name": "Azure Front Door",
+  "category": "cdn",
+  "origin_leg": "unknown",
+  "note": "Not yet reviewed.",
+  "source": "",
+  "checked": "2026-12-10"
+ }
+]

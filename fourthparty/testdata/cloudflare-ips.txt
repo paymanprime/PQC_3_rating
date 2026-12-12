@@ -1,0 +1,3 @@
+# Cloudflare-style list
+172.16.0.0/13
+2001:db8:300::/40

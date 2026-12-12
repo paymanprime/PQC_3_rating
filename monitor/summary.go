@@ -88,6 +88,8 @@ func Summarize(o probemsg.MonObs, certs map[string][]byte) Obs {
 		return summarizeSAML(o)
 	case probemsg.ProbeMTC:
 		return summarizeMTC(o)
+	case probemsg.ProbeFP:
+		return summarizeFP(o)
 	case codecprobe.JobP4:
 		return Obs{Summary: "P4", Facts: map[string]any{"pq_supported": P4Supports(o.Codec), "p4": P4Answers(o.Codec)}}
 	case codecprobe.JobP2:
@@ -101,6 +103,21 @@ func Summarize(o probemsg.MonObs, certs map[string][]byte) Obs {
 		return Obs{Summary: tlsLine(o.TLS.Result)}
 	}
 	return Obs{Summary: o.Probe + " " + o.Outcome}
+}
+
+// summarizeFP keeps the fourth-party DNS as facts; it sets no state.
+func summarizeFP(o probemsg.MonObs) Obs {
+	if o.FP == nil || o.Outcome != probemsg.OutcomeOK {
+		return Obs{Summary: "DNS: " + strings.ReplaceAll(o.Outcome, "_", " ")}
+	}
+	sum := fmt.Sprintf("DNS: %d CNAME hops, %d addresses", len(o.FP.Chain), len(o.FP.V4)+len(o.FP.V6))
+	if o.FP.NX {
+		sum = "DNS: no such name"
+	}
+	if o.FP.Zone {
+		sum += fmt.Sprintf(", %d name servers, %d mail exchangers", len(o.FP.NS), len(o.FP.MX))
+	}
+	return Obs{Summary: sum, Facts: map[string]any{"fp": o.FP}}
 }
 
 func tlsLine(r tlsprobe.Result) string {
@@ -126,6 +143,12 @@ func summarizeTLS(proto string, o probemsg.MonObs, certs map[string][]byte) Obs 
 			ob.Facts = map[string]any{}
 		}
 		ob.Facts["chain_sha256"] = o.TLS.Chain
+		// The leaf's issuer organisation: the fourth-party graph's CA signal (Stage 7).
+		if der, ok := certs[o.TLS.Chain[0]]; ok {
+			if c, err := x509.ParseCertificate(der); err == nil && len(c.Issuer.Organization) > 0 {
+				ob.Facts["issuer_org"] = c.Issuer.Organization[0]
+			}
+		}
 	}
 	if o.TLS.RecordDigest != "" {
 		// A recorded handshake (a dispute's re-measurement): records/r1/<digest>.json.

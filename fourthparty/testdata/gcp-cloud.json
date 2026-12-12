@@ -1,0 +1,3 @@
+{"syncToken":"1796900000","creationTime":"2026-12-10T12:00:00",
+ "prefixes":[{"ipv4Prefix":"192.0.2.0/25","service":"Google Cloud","scope":"us-central1"},
+             {"ipv6Prefix":"2001:db8:200::/48","service":"Google Cloud","scope":"europe-west1"}]}

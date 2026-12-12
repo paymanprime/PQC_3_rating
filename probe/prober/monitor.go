@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/paymanprime/rating_pqc/discovery/dnsq"
+	"github.com/paymanprime/rating_pqc/fourthparty"
 	"net"
 	"net/http"
 	"net/netip"
@@ -207,6 +209,18 @@ func (p *Prober) runMonitor(ctx context.Context, g probemsg.Group, r *probemsg.R
 			}
 			res, err := dnskey.Lookup(p.Monitor.Resolver, m.Host, p.Monitor.timeout())
 			o.DNSKEY = res
+			if err != nil {
+				fail(probemsg.OutcomeProtocol, err)
+			}
+		case probemsg.ProbeFP:
+			// Stage 7: the fourth-party graph's DNS, through this region's
+			// resolver. No connection to the supplier is made.
+			if p.Monitor.Resolver == "" {
+				fail(probemsg.OutcomeUnreachable, errors.New("no resolver configured"))
+				break
+			}
+			res, err := fourthparty.Collect(ctx, &dnsq.Client{Server: p.Monitor.Resolver, Timeout: p.Monitor.timeout()}, m.Host, j.Arg == probemsg.ArgZone)
+			o.FP = &res
 			if err != nil {
 				fail(probemsg.OutcomeProtocol, err)
 			}

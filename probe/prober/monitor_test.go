@@ -300,6 +300,39 @@ func TestMonitorDNSKEYWithoutResolver(t *testing.T) {
 	}
 }
 
+// Stage 7: the fourth-party DNS probe needs a resolver, and with the lab
+// (PQR_FPLAB) records the chain, the addresses and, for a zone, NS and MX.
+func TestMonitorFP(t *testing.T) {
+	p, st, _ := newProber(t)
+	group := func(arg string) probemsg.Group {
+		return monitorGroup(probemsg.MonTarget{TargetID: 9, Protocol: probemsg.ProtoFP, Host: "supplier-one.test",
+			Jobs: []probemsg.MonJob{{ID: 1, Probe: probemsg.ProbeFP, Arg: arg}}})
+	}
+	o := monitorResult(t, p, st, group(probemsg.ArgZone)).Monitor[0]
+	if o.Outcome != probemsg.OutcomeUnreachable || !strings.Contains(o.Error, "resolver") {
+		t.Fatalf("%+v", o)
+	}
+	lab := os.Getenv("PQR_FPLAB")
+	if lab == "" {
+		t.Skip("set PQR_FPLAB=127.0.0.1:5311 after running lab/fourthparty/setup.sh")
+	}
+	p.Monitor.Resolver = lab
+	o = monitorResult(t, p, st, group(probemsg.ArgZone)).Monitor[0]
+	if o.Outcome != probemsg.OutcomeOK || o.FP == nil || !o.FP.Zone || strings.Join(o.FP.NS, " ") != "ns1.dns-x.test" ||
+		strings.Join(o.FP.MX, " ") != "mx1.mail-y.test" {
+		t.Fatalf("zone: %+v %+v", o, o.FP)
+	}
+	g := group("")
+	g.Mon.Host = "legacy.supplier-one.test"
+	o = monitorResult(t, p, st, g).Monitor[0]
+	if o.Outcome != probemsg.OutcomeOK || o.FP == nil || o.FP.Zone || strings.Join(o.FP.Chain, " ") != "www.supplier-one.test d123.cdn-a.test" || len(o.FP.V4) != 1 {
+		t.Fatalf("host: %+v %+v", o, o.FP)
+	}
+	if err := group("ns").Validate(); err == nil {
+		t.Error("an FP job with an unknown argument validated")
+	}
+}
+
 // caSigned makes a test CA and a leaf it signs for the names.
 func caSigned(t *testing.T, names ...string) (tls.Certificate, *x509.CertPool) {
 	t.Helper()

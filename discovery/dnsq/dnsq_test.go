@@ -76,6 +76,17 @@ func zone(q []byte, tcp bool) []byte {
 			rrs = append(rrs, rr{"e1.a.akamaiedge.net", TypeAAAA, a6[:]})
 		}
 		return answer(q, 0, false, rrs)
+	case "example.com":
+		switch qt {
+		case TypeNS:
+			return answer(q, 0, false, []rr{{"@q", TypeNS, encName("ns-12.awsdns-01.com")}, {"@q", TypeNS, encName("ns-900.awsdns-40.net")}})
+		case TypeMX:
+			return answer(q, 0, false, []rr{{"@q", TypeMX, append([]byte{0, 10}, encName("example-com.mail.protection.outlook.com")...)}})
+		}
+	case "alias.example.com":
+		if qt == TypeMX {
+			return answer(q, 0, false, []rr{{"@q", TypeCNAME, encName("example.com")}, {"example.com", TypeMX, append([]byte{0, 5}, encName("mx.example.net")...)}})
+		}
 	case "nx.example.com":
 		return answer(q, 3, false, nil)
 	case "fail.example.com":
@@ -157,6 +168,28 @@ func TestLookup(t *testing.T) {
 	}
 	if a, err := c.Lookup(ctx, "empty.example.com"); err != nil || a.NX || len(a.V4)+len(a.V6) != 0 {
 		t.Fatalf("no data: %+v %v", a, err)
+	}
+}
+
+// TestNames: NS and MX targets, after a CNAME at the name; none for a name
+// that does not exist.
+func TestNames(t *testing.T) {
+	c := &Client{Server: server(t)}
+	ctx := context.Background()
+	if ns, err := c.Names(ctx, "Example.com.", TypeNS); err != nil || strings.Join(ns, " ") != "ns-12.awsdns-01.com ns-900.awsdns-40.net" {
+		t.Fatalf("NS: %v %v", ns, err)
+	}
+	if mx, err := c.Names(ctx, "example.com", TypeMX); err != nil || strings.Join(mx, " ") != "example-com.mail.protection.outlook.com" {
+		t.Fatalf("MX: %v %v", mx, err)
+	}
+	if mx, err := c.Names(ctx, "alias.example.com", TypeMX); err != nil || strings.Join(mx, " ") != "mx.example.net" {
+		t.Fatalf("MX after a CNAME: %v %v", mx, err)
+	}
+	if ns, err := c.Names(ctx, "nx.example.com", TypeNS); err != nil || len(ns) != 0 {
+		t.Fatalf("NXDOMAIN: %v %v", ns, err)
+	}
+	if _, err := c.Names(ctx, "example.com", TypeA); err == nil {
+		t.Fatal("Names accepted an address type")
 	}
 }
 

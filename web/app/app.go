@@ -78,8 +78,12 @@ type Config struct {
 
 // Server is the application.
 type Server struct {
-	Cfg       Config
-	DB        *sql.DB // as pqr_app
+	Cfg Config
+	DB  *sql.DB // as pqr_app
+	// Replica, when set, serves the portfolio-wide views (Stage 7: the
+	// fourth-party views and what-if) as pqr_app on a read replica; each
+	// page shows how far it lags.
+	Replica   *sql.DB
 	Grader    *sql.DB // as pqr_grader: the staff routes only
 	Mail      Mailer
 	Uploads   Uploads
@@ -216,6 +220,27 @@ func (c *Call) Tx(f func(*sql.Tx) error) error {
 	return tenancy.Tx(c.R.Context(), c.S.DB, c.P, f)
 }
 
+// ReadTx runs a read-only view on the replica if there is one, as the
+// caller's principal, and returns how far the replica lags (zero on the
+// primary).
+func (c *Call) ReadTx(f func(*sql.Tx) error) (time.Duration, error) {
+	if c.S.Replica == nil {
+		return 0, c.Tx(f)
+	}
+	var lag time.Duration
+	err := tenancy.Tx(c.R.Context(), c.S.Replica, c.P, func(tx *sql.Tx) error {
+		var secs sql.NullFloat64
+		if err := tx.QueryRow(`SELECT extract(epoch FROM now() - pg_last_xact_replay_timestamp())::float8`).Scan(&secs); err != nil {
+			return err
+		}
+		if secs.Valid && secs.Float64 > 0 {
+			lag = time.Duration(secs.Float64 * float64(time.Second))
+		}
+		return f(tx)
+	})
+	return lag, err
+}
+
 // ErrNotFound renders 404; handlers return it when a row is not visible,
 // which is how another tenant's data looks from here.
 var ErrNotFound = errors.New("not found")
@@ -238,7 +263,8 @@ func (s *Server) Routes() []Route {
 	var rs []Route
 	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
 		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes(), s.passkeyRoutes(), s.ssoRoutes(), s.v3Routes(),
-		s.idpRoutes(), s.connectorRoutes(), s.profileRoutes(), s.auditRoutes(), s.directoryRoutes(), s.platformRoutes(), s.onpremRoutes()} {
+		s.idpRoutes(), s.connectorRoutes(), s.profileRoutes(), s.auditRoutes(), s.directoryRoutes(), s.platformRoutes(), s.onpremRoutes(),
+		s.fourthPartyRoutes()} {
 		rs = append(rs, g...)
 	}
 	return rs
@@ -590,10 +616,18 @@ var funcs = template.FuncMap{
 		}
 		return ""
 	},
-	"pct":   func(f float64) string { return fmt.Sprintf("%.0f%%", 100*f) },
-	"roles": func() []string { return []string{"data", "auth", "portal", "admin", "mail", "marketing"} },
-	"f1":    func(f float64) string { return fmt.Sprintf("%.1f", f) },
-	"f2":    func(f float64) string { return fmt.Sprintf("%.2f", f) },
+	"pct":    func(f float64) string { return fmt.Sprintf("%.0f%%", 100*f) },
+	"roles":  func() []string { return []string{"data", "auth", "portal", "admin", "mail", "marketing"} },
+	"f1":     func(f float64) string { return fmt.Sprintf("%.1f", f) },
+	"f2":     func(f float64) string { return fmt.Sprintf("%.2f", f) },
+	"signed": func(f float64) string { return fmt.Sprintf("%+.2f", f) },
+	"sub":    func(a, b float64) float64 { return a - b },
+	"lag": func(d time.Duration) string {
+		if d < time.Minute {
+			return fmt.Sprintf("%d seconds", int(d.Seconds()))
+		}
+		return d.Round(time.Minute).String()
+	},
 	"grade": func(g int) string {
 		if g < 0 {
 			return ""

@@ -1,0 +1,12 @@
+{{template "head" .}}
+{{$d := .Data}}
+<p><a href="/app/fourth-parties">Fourth parties</a></p>
+<h1>What if {{$d.Name}} turned hybrid key exchange {{$d.Change}}</h1>
+<p>Each supplier with an endpoint behind {{$d.Name}} (at {{pct 0.5}} confidence or more), re-scored from its latest rating with those endpoints negotiating {{if eq (print $d.Change) "off"}}X25519 only{{else}}X25519MLKEM768{{end}}, under the profile and method that rating used. Nothing is stored, and no rating changes.</p>
+{{if $d.Lag}}<p class="note">Read from a replica that is {{lag $d.Lag}} behind.</p>{{end}}
+<p>{{$d.Behind}} of your suppliers are behind it{{if $d.Unrated}}, {{$d.Unrated}} of them not yet rated{{end}}. {{len $d.Impacts}} re-scored: {{$d.Fell}} fall, {{$d.Rose}} rise, {{$d.Bands}} change band{{if $d.Impacts}}; mean change {{signed $d.MeanChange}}, {{if eq (print $d.Change) "off"}}worst{{else}}best{{end}} {{signed $d.Worst}}{{end}}.</p>
+{{if $d.Impacts}}<table class="list">
+<tr><th>Supplier</th><th>Endpoints behind it</th><th>Now</th><th>With the change</th><th>Change</th></tr>
+{{range $d.Impacts}}<tr><td><a href="/app/suppliers/{{.Supplier}}">{{.Name}}</a></td><td>{{.Endpoints}}</td><td>{{f1 .Before}} {{.BandBefore}}</td><td>{{f1 .After}} {{.BandAfter}}</td><td>{{signed (sub .After .Before)}}</td></tr>{{end}}
+</table>{{end}}
+{{template "foot" .}}

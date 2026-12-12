@@ -45,6 +45,16 @@ type Method struct {
 	// reported (MTCAVAILABLE), with no credit while browsers rely on the
 	// X.509 fallback (method 1.1).
 	MTCFinding bool
+	// SoftwareSigning: the keys a supplier signs published software with
+	// join dimension 2 as assets, under the DNSSEC thresholds above (method
+	// 1.3). Earlier methods report and skip them (SWSIGUNSCORED), so their
+	// results on any snapshot stay bit-identical.
+	SoftwareSigning bool
+	// AutoEdges: an endpoint the fourth-party graph sees behind a CDN
+	// (Endpoint.CDN) is an edge, discounted by GammaEdge until the origin leg
+	// has evidence of grade E3 or above (method 1.3). Earlier methods take
+	// only Endpoint.Edge, as declared.
+	AutoEdges bool
 }
 
 type BandEdge struct {
@@ -107,8 +117,22 @@ func Method11() Method {
 	return m
 }
 
+// Method13 is version 1.3 (Stage 7 plan, "Method 1.3"): 1.1 with the keys
+// that sign a supplier's published software in dimension 2 under the
+// neutral rule, and endpoints behind a CDN marked as edges from the
+// fourth-party graph. Version 1.2 is reserved for Stage 6's contingent
+// changes; if none has shipped by code complete (30 June 2028), this release
+// takes the number 1.2.0 with the same content, before any rating uses it.
+func Method13() Method {
+	m := Method11()
+	m.Version = "1.3.0"
+	m.SoftwareSigning = true
+	m.AutoEdges = true
+	return m
+}
+
 // Methods lists every method this build can compute, oldest first.
-func Methods() []Method { return []Method{Method09(), Method10(), Method11()} }
+func Methods() []Method { return []Method{Method09(), Method10(), Method11(), Method13()} }
 
 // LookupMethod returns a method by the version a rating names, so a stored
 // rating recomputes under the method it was made with.

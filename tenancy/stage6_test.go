@@ -83,7 +83,7 @@ func (e *env) allowedStage6(pr principal, table string, r row, onList func(strin
 	case "offline_challenge":
 		return p.Role == tenancy.Service && p.Tenant == ""
 	}
-	return false
+	return e.allowedStage7(pr, table, r, onList)
 }
 
 var wantStage6 = map[string]int{

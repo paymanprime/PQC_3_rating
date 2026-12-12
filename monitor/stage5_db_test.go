@@ -60,7 +60,7 @@ func TestPlanMTCAndDeferral(t *testing.T) {
 		t.Fatal(err)
 	}
 	var api, others int
-	_ = e.su.QueryRow(`SELECT count(*) FILTER (WHERE t.host = 'api.payroll-co.com'), count(*) FILTER (WHERE t.host <> 'api.payroll-co.com')
+	_ = e.su.QueryRow(`SELECT count(*) FILTER (WHERE t.host = 'api.payroll-co.com' AND t.protocol = 'tls'), count(*) FILTER (WHERE t.host <> 'api.payroll-co.com')
 		FROM pqr.mon_job j JOIN pqr.target t ON t.id = j.target_id`).Scan(&api, &others)
 	if api != 0 || others == 0 {
 		t.Errorf("deferring: %d jobs for the EU's host, %d for the rest", api, others)
