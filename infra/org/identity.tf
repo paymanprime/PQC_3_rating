@@ -18,10 +18,15 @@ locals {
     Billing  = { duration = "PT4H", managed = ["arn:aws:iam::aws:policy/job-function/Billing"], description = "Billing, budgets and cost reports" }
   }
 
+  # Stage 7: the second engineer ("e2" in config.json's people, from 3 July)
+  # reads everywhere and operates the app and probe accounts for on call;
+  # Admin stays with p and c.
+  engineers = [for u in ["c", "p", "e2"] : u if contains(keys(local.cfg.people), u)]
+
   # Who holds what, where (Stage 0 plan, permission sets table).
   assignments = merge(
-    { for pair in setproduct(["c", "p", "m"], keys(local.all_ids)) : "ReadOnly-${pair[0]}-${pair[1]}" => { set = "ReadOnly", user = pair[0], account = local.all_ids[pair[1]] } },
-    { for pair in setproduct(["c", "p"], ["app", "probe"]) : "Operator-${pair[0]}-${pair[1]}" => { set = "Operator", user = pair[0], account = local.all_ids[pair[1]] } },
+    { for pair in setproduct(concat(["c", "p", "m"], [for u in local.engineers : u if u == "e2"]), keys(local.all_ids)) : "ReadOnly-${pair[0]}-${pair[1]}" => { set = "ReadOnly", user = pair[0], account = local.all_ids[pair[1]] } },
+    { for pair in setproduct(local.engineers, ["app", "probe"]) : "Operator-${pair[0]}-${pair[1]}" => { set = "Operator", user = pair[0], account = local.all_ids[pair[1]] } },
     { for pair in setproduct(["p", "c"], keys(local.all_ids)) : "Admin-${pair[0]}-${pair[1]}" => { set = "Admin", user = pair[0], account = local.all_ids[pair[1]] } },
     { for u in ["m", "p"] : "Billing-${u}-management" => { set = "Billing", user = u, account = local.accounts.management } },
   )

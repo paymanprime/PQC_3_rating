@@ -50,3 +50,13 @@ agreement is at least 0.80 on rubric and grade.
 Add or remove the address in `staff_sso.analysts` in `infra/config.json`
 and in the staff identity provider's group, and apply both stacks. An
 address in that list can sign in to the staff portal only as an analyst.
+
+## Stage 7: the second signer, and both directions
+
+While the analyst trains as second signer (`docs/runbooks/second-signer.md`),
+30% of their grades are sampled rather than 10%, and each open
+qualification's progress is re-checked in the Monday review. Once a second
+signer is qualified, the first signer's own hand grades are sampled at 10%
+too, for the second signer to re-grade blind. The review then records
+agreement for each direction (who graded first, who second) in
+`grading_week.directions`, and the alert e-mail lists them.

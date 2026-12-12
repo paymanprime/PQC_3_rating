@@ -18,10 +18,24 @@ import (
 // observation, and every page says so.
 func (s *Server) fourthPartyRoutes() []Route {
 	return []Route{
-		{"GET", "/app/fourth-parties", BuyerRead, "fourth_parties", s.fourthParties},
+		{"GET", "/app/fourth-parties", BuyerRead, "fourth_parties", s.timed("fourth-parties", s.fourthParties)},
 		{"GET", "/app/fourth-parties/suppliers/{id}", BuyerRead, "fourth_parties", s.fourthPartySupplier},
-		{"GET", "/app/fourth-parties/whatif", BuyerRead, "fourth_parties", s.fourthPartyWhatIf},
-		{"GET", "/app/fourth-parties/register.csv", BuyerRead, "fourth_parties", s.fourthPartyRegister},
+		{"GET", "/app/fourth-parties/whatif", BuyerRead, "fourth_parties", s.timed("whatif", s.fourthPartyWhatIf)},
+		{"GET", "/app/fourth-parties/register.csv", BuyerRead, "fourth_parties", s.timed("register", s.fourthPartyRegister)},
+	}
+}
+
+// timed logs how long a portfolio-wide view took ("portfolio view", view,
+// ms): the read-replica decision rests on its 95th percentile over a week
+// (docs/runbooks/fourth-parties.md).
+func (s *Server) timed(view string, h func(*Call) error) func(*Call) error {
+	return func(c *Call) error {
+		start := time.Now()
+		err := h(c)
+		if s.Log != nil {
+			s.Log.Info("portfolio view", "view", view, "ms", time.Since(start).Milliseconds(), "replica", s.Replica != nil)
+		}
+		return err
 	}
 }
 

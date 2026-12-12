@@ -51,6 +51,25 @@ hourly.
 4. If the fleet is short of capacity, raise the probe services' desired
    count (`infra/probe`); the fleet scales out without other change.
 
+## Alarm: freshness-below-99-5-{use1,usw2,euc1}
+
+Stage 7: fewer than 99.5% of TLS endpoints observed from one probe region
+within 26 hours, for three hours. Every region probes every TLS endpoint
+daily, so one region's shortfall shows here even while the others keep
+the overall share up. The worker reports `RegionObservedWithin26hPercent`
+with the dimension `Region`.
+
+1. That region's probe hosts (four since Stage 7): the probe account's
+   ECS services and instances in the region. A lost host's share returns
+   to the queue for the others, so one host down slows the region; all
+   down stops it.
+2. That region's probe queue: messages waiting, and the age of the oldest.
+3. The region's network: a provider outage there shows in the probes'
+   error outcomes (`MonitorGroupsWaiting`, the dispatcher's log).
+4. Capacity: add hosts with `stage7.probe_hosts_per_region` in
+   `infra/config.json` (at most six, the reserved addresses) and apply the
+   probe stack.
+
 ## Deploys
 
 A deploy starts new web tasks before it drains the old ones (30 seconds'

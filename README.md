@@ -4,11 +4,39 @@ One repository for the code, infrastructure, policies, runbooks and evidence
 scripts of the third-party post-quantum readiness rating. It is built in the
 stages of the engineering, build and deployment plan of 10 December 2026.
 
-**Status: Stage 6 (the Enterprise tier, the data API, the on-premises
-verifier, SOC 2 Type II; R4) is built on Stage 5 (assurance and Europe),
-Stage 4 (verified evidence, R2), Stage 3 (monitoring and scoring, R1),
-Stage 2 (probe set R0.1), Stage 1 (the free check) and Stage 0
-(foundations).** Stage 6 gives Enterprise buyers custom profiles (checked,
+**Status: Stage 7 (fourth parties, software signatures, CT ingestion and
+scale; R5) is built on Stage 6 (the Enterprise tier, R4), Stage 5
+(assurance and Europe), Stage 4 (verified evidence, R2), Stage 3
+(monitoring and scoring, R1), Stage 2 (probe set R0.1), Stage 1 (the free
+check) and Stage 0 (foundations).** Stage 7 shows buyers the providers
+behind their suppliers: the CDN, cloud, DNS, mail, certificate authority
+and identity provider, each edge with the signal it rests on and its
+confidence. It adds concentration views, a what-if that re-scores the
+portfolio when one CDN changes, and a draft register for DORA. It reads
+the keys that sign suppliers' published software (OpenPGP repositories,
+X.509, Sigstore, container signatures, Go checksum keys). Method 1.3 scores
+those keys under the neutral rule and marks CDN edges automatically, with
+a back-test and 30 days' notice. Certificate Transparency logs are read
+directly, in shadow beside the API until ingestion has found everything
+the API did. Observations are partitioned by day and kept 90 days, with
+daily rollups. The probe fleet doubles, freshness is alarmed per region,
+and a read replica is ready if the views need it. The evidence analyst
+qualifies as second signer under a fixed rule that the database enforces.
+The month-24 measures are recorded monthly from fixed queries.
+
+- Stage 7: [`docs/stage7/manual-steps.md`](docs/stage7/manual-steps.md),
+  [`docs/stage7/acceptance.md`](docs/stage7/acceptance.md) (X-01 to X-12),
+  [`docs/stage7/decisions.md`](docs/stage7/decisions.md),
+  [`docs/stage7/configuration.md`](docs/stage7/configuration.md), and the
+  runbooks [`fourth-parties`](docs/runbooks/fourth-parties.md),
+  [`software-signatures`](docs/runbooks/software-signatures.md),
+  [`ct-ingestion`](docs/runbooks/ct-ingestion.md),
+  [`partitions`](docs/runbooks/partitions.md),
+  [`second-signer`](docs/runbooks/second-signer.md),
+  [`measures`](docs/runbooks/measures.md) and
+  [`method-notice`](docs/runbooks/method-notice.md).
+
+Stage 6 gave Enterprise buyers custom profiles (checked,
 previewed and approved by a second owner), users and roles that follow
 their directory through the broker within five minutes, and an audit log
 in a chain of their own with hourly signed checkpoints, exported to their
@@ -174,7 +202,7 @@ images, and daily reference-data jobs checked against published counts.
 | `refdata` | Job runner: raw bytes stored by SHA-256, invariants, last good copy, freshness metrics |
 | `internal/awsapi`, `internal/denylistpub` | Small AWS client (SigV4); the deny-list publishing task |
 | `web/responder` | The responder's handlers, certificate reloading and our own chain rules |
-| `store/migrations` | SQL migrations: Stage 0's reference-data tables, Stage 1's free check, Stage 2's probe set, codec observations and records, Stage 3's tenancy schema and policies (0004), monitoring (0005) and ratings (0006), Stage 4's evidence, disputes, exports, API and sign-in (0007), Stage 5's method 1.1 and residency (0008), connector (0009) and double grading (0010), Stage 6's custom profiles (0011), audit chain (0012), directory sync (0013), data API (0014), on-premises verifier (0015) and freshness (0016) |
+| `store/migrations` | SQL migrations: Stage 0's reference-data tables, Stage 1's free check, Stage 2's probe set, codec observations and records, Stage 3's tenancy schema and policies (0004), monitoring (0005) and ratings (0006), Stage 4's evidence, disputes, exports, API and sign-in (0007), Stage 5's method 1.1 and residency (0008), connector (0009) and double grading (0010), Stage 6's custom profiles (0011), audit chain (0012), directory sync (0013), data API (0014), on-premises verifier (0015) and freshness (0016), Stage 7's fourth parties (0017), software channels and method 1.3 (0018), CT ingestion (0019), partitions (0020), the second signer (0021), freshness by region (0022) and measures (0023) |
 | `tenancy` | Stage 3: principals, the per-transaction context, the audit chain, and the database isolation matrix (U-01) |
 | `web/app` | Stage 3: the buyer app (`/app/`), the supplier portal (`/portal/`), the signer's grading queue (`/staff/`), sign-in by email link, the triage list |
 | `evidence` | Stage 3: the question bank, supplier import and attribution, campaigns and reminders, upload and mail events |
@@ -203,7 +231,13 @@ images, and daily reference-data jobs checked against published counts.
 | `dirsync` | Stage 6: directory sync: the reconciler, the broker's Events API and listings, the mirror and its effect, mass-removal holds, the nightly comparison |
 | `platform`, `web/data` | Stage 6: the data API: platform keys and transactions, metering and Stripe, and `/data/v1` with its specification |
 | `offline`, `cmd/pqr-onprem` | Stage 6: the on-premises verifier: batches, run logs and their check; the bundle operators run |
-| `compliance/controls` (period) | Stage 6: SOC 2 Type II populations and the holes in them |
+| `compliance/controls` (period) | Stage 6: SOC 2 Type II populations and the holes in them; Stage 7: the 2028 window |
+| `fourthparty`, `fourthparty/graph`, `refdata` (provider ranges) | Stage 7: the fourth-party rules, collection, views and what-if; the hourly classifier and a buyer's portfolio; the providers' address lists |
+| `swsig` | Stage 7: software signatures: OpenPGP (v3 to v6, RFC 9980), X.509, Sigstore, Notary Project, cosign, Go checksum keys; channels and their reader |
+| `score` (method 1.3), `internal/tools/validation` (back-test 1.3) | Stage 7: software-signing assets under the neutral rule and automatic CDN edges; the back-test and incentive test |
+| `ctmatch`, `ctingest` | Stage 7: Static CT API tiles and checkpoints; ingestion, the shadow comparison and the decision |
+| `internal/tools/partitions`, `internal/tools/measures` | Stage 7: observation partitions' daily maintenance; the month-24 measures |
+| `grading` (qualification) | Stage 7: the second-signer rule, its pairs and its decision |
 | `infra/` | OpenTofu stacks: `bootstrap`, `org`, `security`, `app` (production, and staging as a workspace), `eu` (Stage 5's European stack, likewise), `probe`, `sandbox` (with an `eu` workspace), and modules |
 | `deploy/scanner/scanner.json` | The scanner identity (description, contacts, Expires) |
 | `scripts/` | Acceptance-test and evidence scripts, expiry checks |
@@ -260,7 +294,7 @@ KMS key. Apply order and the manual steps around it are in
 
 | Workflow | Runs on | Does |
 |---|---|---|
-| `go` | every pull request and push | gofmt, vet, staticcheck, race tests with PostgreSQL 17, Poppler, LibreOffice, Chrome, Python's ML-DSA, the pinned Typst and BIND (the DNSSEC lab), golden ClientHello and mutation check on Go 1.27.5, the scoring engine under arm64 emulation, short fuzz runs on every untrusted-input parser, probing.txt expiry; an `arm64` job runs the engine natively; a `residency` job runs two PostgreSQL 16 clusters with logical replication and rehearses the restore drill |
+| `go` | every pull request and push | gofmt, vet, staticcheck, race tests with PostgreSQL 17, Poppler, LibreOffice, Chrome, Python's ML-DSA, the pinned Typst and BIND (the DNSSEC lab and Stage 7's fourth-party lab), golden ClientHello and mutation check on Go 1.27.5, the scoring engine under arm64 emulation, short fuzz runs on every untrusted-input parser, probing.txt expiry; an `arm64` job runs the engine natively; a `residency` job runs two PostgreSQL 16 clusters with logical replication and rehearses the restore drill |
 | `vuln` | every pull request; nightly | govulncheck |
 | `infra` | changes to `infra/` | `tofu fmt`, `validate`, misconfiguration scan (exceptions written in `infra/.checkov.yaml`); plans with `ci-plan` once AWS is ready |
 | `build` | push to `main` (approval) | reproducible images with ko, CycloneDX SBOM, cosign signatures with a KMS key, immutable tags; the supplier's container for arm64 and amd64 in the public registry, signed and attested |
