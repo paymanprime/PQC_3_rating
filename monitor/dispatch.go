@@ -256,7 +256,7 @@ func buckets(m *probemsg.MonTarget, addr netip.Addr) []Bucket {
 	switch {
 	case m.Protocol == probemsg.ProtoDNSSEC, m.Protocol == probemsg.ProtoFP:
 		return nil
-	case m.Protocol == probemsg.ProtoOIDC, m.Protocol == probemsg.ProtoSAML:
+	case m.Protocol == probemsg.ProtoOIDC, m.Protocol == probemsg.ProtoSAML, m.Protocol == probemsg.ProtoSW:
 		return []Bucket{VHost("name", m.Port, m.Host)}
 	}
 	bs := []Bucket{VHost(addr.String(), m.Port, m.Host), Addr(addr.String())}

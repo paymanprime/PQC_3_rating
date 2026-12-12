@@ -79,6 +79,9 @@ var moveSteps = []step{
 	{table: "campaign", filter: `x.tenant_id = $1`},
 	{table: "campaign_item", filter: `x.tenant_id = $1`},
 	{table: "challenge", filter: `x.tenant_id = $1`},
+	// Stage 7: software channels, the tenant's own and its suppliers'.
+	{table: "sw_channel", filter: `x.tenant_id = $1`},
+	{table: "sw_channel", filter: `x.tenant_id IS NULL AND x.supplier_id IN ` + sups, shared: true},
 	// Stage 6: the on-premises verifier's batches, before the evidence
 	// that names them: the tenant's own, and its suppliers' own runs.
 	{table: "offline_batch", filter: `x.tenant_id = $1`},
@@ -460,7 +463,7 @@ func Purge(ctx context.Context, db *sql.DB, tenant string, now time.Time) (int, 
 	// The tenant's own rows, children first.
 	for _, t := range []string{"dsync_hold", "dsync_event", "dsync_member", "dsync_user", "dsync_group_role", "dsync_group", "dsync_directory",
 		"audit_destination", "custom_profile", "connector_vendor", "connector", "webhook_delivery", "webhook", "api_key", "export", "sso_connection", "tenant_domain", "rating_preview", "rating",
-		"rating_snapshot", "campaign_item", "campaign", "release_grant", "challenge", "handshake_evidence", "offline_batch", "endpoint_role", "endpoint_exclusion",
+		"rating_snapshot", "campaign_item", "campaign", "release_grant", "challenge", "handshake_evidence", "offline_batch", "sw_channel", "endpoint_role", "endpoint_exclusion",
 		"data_flow", "idp", "endpoint", "tenant_supplier", "tenant_flag"} {
 		if err := exec(`DELETE FROM pqr.`+t+` WHERE tenant_id = $1`, tenant); err != nil {
 			return n, err
@@ -489,6 +492,7 @@ func Purge(ctx context.Context, db *sql.DB, tenant string, now time.Time) (int, 
 			`DELETE FROM pqr.grade_queue WHERE supplier_id = $1`, `DELETE FROM pqr.answer WHERE supplier_id = $1`,
 			`DELETE FROM pqr.release_grant WHERE supplier_id = $1`, `DELETE FROM pqr.handshake_evidence WHERE supplier_id = $1`,
 			`DELETE FROM pqr.offline_batch WHERE supplier_id = $1`,
+			`DELETE FROM pqr.sw_channel WHERE supplier_id = $1`,
 			// Stage 6: its licences to platforms end here; platforms are
 			// registered per stack, so it licenses them again where it lives.
 			`DELETE FROM pqr.platform_grant WHERE supplier_id = $1`,

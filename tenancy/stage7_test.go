@@ -9,7 +9,7 @@ import (
 	"github.com/paymanprime/rating_pqc/tenancy"
 )
 
-var tablesStage7 = []string{"fp_edge", "fp_subject"}
+var tablesStage7 = []string{"fp_edge", "fp_subject", "sw_channel"}
 
 func init() { tables = append(tables, tablesStage7...) }
 
@@ -27,6 +27,13 @@ func seedStage7(t *testing.T, e *env, x func(string, ...any), id func(string) st
 			VALUES ($1, $2, $3, $4, 'test', 'x', 0.9, now())`, f.subject, f.kind, f.cat, f.prov)
 	}
 	x(`INSERT INTO pqr.fp_subject (subject, kind, version) VALUES ('api.payroll.example', 'host', 'v')`)
+	// Software channels: S1's own, A's and B's private ones for S1, S2's own.
+	for _, c := range []struct{ name, sup, ten, src, path string }{
+		{"sw_s1", S1, "", "supplier", "/s1"}, {"sw_s1_A", S1, A, "buyer", "/a"}, {"sw_s1_B", S1, B, "buyer", "/b"}, {"sw_s2", S2, "", "supplier", "/s2"},
+	} {
+		x(`INSERT INTO pqr.sw_channel (id, supplier_id, tenant_id, kind, ref, host, path, source) VALUES ($1, $2, NULLIF($3, '')::uuid, 'openpgp',
+			'https://apt.example' || $5, 'apt.example', $5, $4)`, id(c.name), c.sup, c.ten, c.src, c.path)
+	}
 }
 
 func (e *env) allowedStage7(pr principal, table string, r row, onList func(string) bool) bool {
@@ -57,6 +64,10 @@ func (e *env) allowedStage7(pr principal, table string, r row, onList func(strin
 		return false
 	case "fp_subject":
 		return service
+	case "sw_channel":
+		_, private := r["tenant_id"]
+		return service || (buyer && (r["tenant_id"] == p.Tenant || (!private && onList(r["supplier_id"])))) ||
+			(contact && !private && r["supplier_id"] == p.Supplier)
 	}
 	return false
 }
@@ -65,6 +76,8 @@ var wantStage7 = map[string]int{
 	"A-owner/fp_edge": 5, "A-viewer/fp_edge": 5, "worker-A/fp_edge": 5, "B-owner/fp_edge": 4, "S1-contact/fp_edge": 3,
 	"S2-contact/fp_edge": 1, "service/fp_edge": 7, "signer/fp_edge": -1,
 	"A-owner/fp_subject": 0, "S1-contact/fp_subject": 0, "service/fp_subject": 1,
+	"A-owner/sw_channel": 3, "A-viewer/sw_channel": 3, "worker-A/sw_channel": 3, "B-owner/sw_channel": 2, "S1-contact/sw_channel": 1,
+	"S2-contact/sw_channel": 1, "service/sw_channel": 4, "signer/sw_channel": -1,
 }
 
 func (e *env) checkWritesStage7(t *testing.T, c *checker) {
@@ -79,4 +92,28 @@ func (e *env) checkWritesStage7(t *testing.T, c *checker) {
 	c.ok(e.try(t, s1, `DELETE FROM pqr.fp_edge`) == "0", "S1 deleted its edges")
 	c.ok(e.try(t, svc, ins) == "1", "the service could not write an edge")
 	c.ok(e.try(t, ownerA, `UPDATE pqr.fp_subject SET version = 'x'`) == "0", "A's owner changed a classification")
+
+	// Software channels: a buyer declares for a supplier on its list, as
+	// itself; a supplier for itself; discovery as the service.
+	analystA, viewerA, s2 := principals[1], principals[2], principals[5]
+	ch := `INSERT INTO pqr.sw_channel (supplier_id, tenant_id, kind, ref, host, path, source, created_by)
+		VALUES ($1, $2, 'openpgp', 'https://x.example/r', 'x.example', $3, $4, $5)`
+	c.ok(e.try(t, analystA, ch, S1, A, "/n1", "buyer", UAan) == "1", "A's analyst could not declare a channel")
+	c.ok(e.try(t, viewerA, ch, S1, A, "/n2", "buyer", UAvw) == "denied", "A's viewer declared a channel")
+	c.ok(e.try(t, ownerA, ch, S3, A, "/n3", "buyer", UA) == "denied", "A declared a channel for a supplier not on its list")
+	c.ok(e.try(t, ownerA, ch, S1, A, "/n4", "buyer", UAan) == "denied", "A's owner declared as someone else")
+	c.ok(e.try(t, ownerA, ch, S1, nil, "/n5", "supplier", UA) == "denied", "a buyer declared in the supplier's name")
+	c.ok(e.try(t, s1, ch, S1, nil, "/n6", "supplier", US1) == "1", "S1 could not declare its own channel")
+	c.ok(e.try(t, s1, ch, S2, nil, "/n7", "supplier", US1) == "denied", "S1 declared for S2")
+	c.ok(e.try(t, s1, ch, S1, A, "/n8", "buyer", US1) == "denied", "S1 declared a buyer's channel")
+	c.ok(e.try(t, svc, ch, S1, nil, "/n9", "discovered", nil) == "1", "the service could not record a discovered channel")
+	c.ok(e.try(t, ownerA, ch, S1, nil, "/n10", "discovered", UA) == "denied", "A's owner recorded a discovered channel")
+	// Only removal changes a channel, and only by whoever may declare it.
+	c.ok(e.try(t, ownerA, `UPDATE pqr.sw_channel SET removed_at = now() WHERE id = $1`, e.ids["sw_s1_B"]) == "0", "A removed B's channel")
+	c.ok(e.try(t, ownerA, `UPDATE pqr.sw_channel SET removed_at = now() WHERE id = $1`, e.ids["sw_s1"]) == "0", "A removed S1's own channel")
+	c.ok(e.try(t, s2, `UPDATE pqr.sw_channel SET removed_at = now() WHERE id = $1`, e.ids["sw_s1"]) == "0", "S2 removed S1's channel")
+	c.ok(e.try(t, s1, `UPDATE pqr.sw_channel SET removed_at = now() WHERE id = $1`, e.ids["sw_s1_A"]) == "0", "S1 removed A's channel")
+	c.ok(e.try(t, ownerA, `UPDATE pqr.sw_channel SET host = 'evil.example' WHERE id = $1`, e.ids["sw_s1_A"]) == "denied", "A's owner moved a channel")
+	c.ok(e.try(t, ownerA, `UPDATE pqr.sw_channel SET removed_at = now() WHERE id = $1`, e.ids["sw_s1_A"]) == "1", "A's owner could not remove its channel")
+	c.ok(e.try(t, s1, `UPDATE pqr.sw_channel SET removed_at = now() WHERE id = $1`, e.ids["sw_s1"]) == "1", "S1 could not remove its channel")
 }

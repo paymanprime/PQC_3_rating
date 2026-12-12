@@ -161,6 +161,8 @@ jobs:
           ./auditlog FuzzParse
           ./dirsync FuzzParseEvent
           ./offline FuzzUpload
+          ./swsig FuzzParseSignatures
+          ./swsig FuzzParseChannel
           LIST
 
       - name: probing.txt expires at least 90 days ahead

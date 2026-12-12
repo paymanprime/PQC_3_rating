@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/paymanprime/rating_pqc/monitor"
 	"github.com/paymanprime/rating_pqc/probe/dnskey"
@@ -15,6 +16,7 @@ import (
 	"github.com/paymanprime/rating_pqc/probe/oidcprobe"
 	"github.com/paymanprime/rating_pqc/probe/samlmeta"
 	"github.com/paymanprime/rating_pqc/score"
+	"github.com/paymanprime/rating_pqc/swsig"
 )
 
 // Role weights of method 1.1's assets (Stage 5 plan, "Defaults"): an
@@ -24,6 +26,12 @@ import (
 const (
 	OmegaIdP  = 0.6
 	OmegaZone = 0.3
+	// OmegaSoftware is a software channel's weight (Stage 7 plan, "Method
+	// 1.3"), capped like any discovered asset when nobody declared it.
+	OmegaSoftware = 0.6
+	// SoftwareFresh: a channel read within three weeks counts; it is read
+	// weekly.
+	SoftwareFresh = 21 * 24 * time.Hour
 )
 
 // AssetID names an asset in a snapshot and in its findings.
@@ -162,8 +170,63 @@ func buildAssets(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier st
 		a.ObservedAt = observed.Time
 		in.Snapshot.Assets = append(in.Snapshot.Assets, *a)
 	}
+	if err := buildSoftware(ctx, tx, in, tenant, supplier); err != nil {
+		return err
+	}
 	sort.Slice(in.Snapshot.Assets, func(i, j int) bool { return in.Snapshot.Assets[i].ID < in.Snapshot.Assets[j].ID })
 	return nil
+}
+
+// SoftwareAssetID names a software channel's asset: its kind and where it is read.
+func SoftwareAssetID(kind, host, path string) string { return "sw:" + kind + ":" + host + path }
+
+// buildSoftware adds each software channel the buyer sees for the supplier
+// (Stage 7): its latest read within SoftwareFresh, as an asset whose keys
+// are the keys found that the profile can score. A channel unread, unsigned,
+// or signed only with keys we could not read adds nothing; method 1.3 reads
+// the rest under the neutral rule, and earlier methods report and skip them.
+func buildSoftware(ctx context.Context, tx *sql.Tx, in *Input, tenant, supplier string) error {
+	rs, err := tx.QueryContext(ctx, `SELECT c.kind, c.host, c.path, bool_or(c.source <> 'discovered'), o.at, o.detail
+		FROM pqr.sw_channel c
+		JOIN pqr.target t ON t.host = c.host AND t.port = 443 AND t.protocol = 'swsig' AND t.path = c.path AND t.entity = c.kind
+		JOIN LATERAL (SELECT o.at, o.detail FROM pqr.observation o WHERE o.target_id = t.id AND o.probe = 'SW' AND o.outcome = 'ok'
+		    AND o.at <= $3 AND o.at > $3 - $4::interval ORDER BY o.at DESC LIMIT 1) o ON true
+		WHERE c.supplier_id = $2 AND c.removed_at IS NULL AND (c.tenant_id IS NULL OR c.tenant_id = $1)
+		GROUP BY c.kind, c.host, c.path, o.at, o.detail ORDER BY c.kind, c.host, c.path`,
+		tenant, supplier, in.Snapshot.AsOf, fmt.Sprintf("%d seconds", int(SoftwareFresh.Seconds())))
+	if err != nil {
+		return err
+	}
+	defer rs.Close()
+	for rs.Next() {
+		var kind, host, path string
+		var declared bool
+		var at sql.NullTime
+		var detail []byte
+		if err := rs.Scan(&kind, &host, &path, &declared, &at, &detail); err != nil {
+			return err
+		}
+		var o monitor.Obs
+		if err := json.Unmarshal(detail, &o); err != nil {
+			return err
+		}
+		var r swsig.Result
+		if !fact(o, "sw", &r) {
+			continue
+		}
+		var keys []score.Key
+		for _, k := range r.Keys() {
+			if _, err := in.Profile.KeyLevel(k); err == nil {
+				keys = append(keys, k)
+			}
+		}
+		if len(keys) == 0 {
+			continue
+		}
+		in.Snapshot.Assets = append(in.Snapshot.Assets, score.Asset{ID: SoftwareAssetID(kind, host, path), Kind: score.AssetSoftwareSigning,
+			Omega: OmegaSoftware, Declared: declared, ObservedAt: at.Time, Keys: keys})
+	}
+	return rs.Err()
 }
 
 // fact decodes one of an observation's facts.

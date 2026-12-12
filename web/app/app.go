@@ -264,7 +264,7 @@ func (s *Server) Routes() []Route {
 	for _, g := range [][]Route{s.signinRoutes(), s.buyerRoutes(), s.triageRoutes(), s.portalRoutes(), s.staffRoutes(),
 		s.evidenceRoutes(), s.disputeRoutes(), s.exportRoutes(), s.apiRoutes(), s.passkeyRoutes(), s.ssoRoutes(), s.v3Routes(),
 		s.idpRoutes(), s.connectorRoutes(), s.profileRoutes(), s.auditRoutes(), s.directoryRoutes(), s.platformRoutes(), s.onpremRoutes(),
-		s.fourthPartyRoutes()} {
+		s.fourthPartyRoutes(), s.softwareRoutes()} {
 		rs = append(rs, g...)
 	}
 	return rs

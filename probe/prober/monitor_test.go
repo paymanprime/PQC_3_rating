@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"math/big"
 	"net"
@@ -388,6 +389,45 @@ func TestMonitorSAML(t *testing.T) {
 	}
 	if o := job([]string{"supplier.example"}); o.Outcome == probemsg.OutcomeOK || !strings.Contains(o.Error, "not on the supplier's domains") {
 		t.Fatalf("metadata off the supplier's domains read: %+v", o)
+	}
+}
+
+// Stage 7: a software channel's certificate is read through the guarded
+// client (the deny list is checked by name on each request); a missing file
+// is a failed read; a group whose path does not round-trip is refused.
+func TestMonitorSW(t *testing.T) {
+	p, st, _ := newProber(t)
+	k, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "code signing"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, _ := x509.CreateCertificate(rand.Reader, tpl, tpl, &k.PublicKey, k)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/codesign.pem" {
+			_ = pem.Encode(w, &pem.Block{Type: "CERTIFICATE", Bytes: der})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	leaf, roots := caSigned(t, "files.probe.test")
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{leaf}}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	p.Monitor.Dial, p.Monitor.RootCAs = route(map[int]string{443: srv.Listener.Addr().String()}), roots
+	job := func(host, path string) probemsg.MonObs {
+		return monitorResult(t, p, st, monitorGroup(probemsg.MonTarget{TargetID: 12, Protocol: probemsg.ProtoSW, Host: host, Port: 443,
+			Path: path, Entity: "x509", Jobs: []probemsg.MonJob{{ID: 1, Probe: probemsg.ProbeSW}}})).Monitor[0]
+	}
+	o := job("files.probe.test", "/codesign.pem")
+	if o.Outcome != probemsg.OutcomeOK || o.SW == nil || len(o.SW.Keys()) != 1 || o.SW.Keys()[0].Param != "P-384" {
+		t.Fatalf("certificate: %+v %+v", o, o.SW)
+	}
+	if o := job("files.probe.test", "/missing.pem"); o.Outcome == probemsg.OutcomeOK {
+		t.Fatalf("a missing file read: %+v", o)
+	}
+	g := monitorGroup(probemsg.MonTarget{TargetID: 12, Protocol: probemsg.ProtoSW, Host: "files.probe.test", Port: 443,
+		Path: "/a b", Entity: "x509", Jobs: []probemsg.MonJob{{ID: 1, Probe: probemsg.ProbeSW}}})
+	if err := g.Validate(); err == nil {
+		t.Error("a malformed channel target validated")
 	}
 }
 

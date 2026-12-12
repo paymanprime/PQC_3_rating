@@ -59,6 +59,8 @@ jobs:
           ./auditlog FuzzParse
           ./dirsync FuzzParseEvent
           ./offline FuzzUpload
+          ./swsig FuzzParseSignatures
+          ./swsig FuzzParseChannel
           LIST
 
   # Stage 2: the static OpenSSL the prober image carries for V1(b) still

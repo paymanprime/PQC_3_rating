@@ -90,6 +90,8 @@ func Summarize(o probemsg.MonObs, certs map[string][]byte) Obs {
 		return summarizeMTC(o)
 	case probemsg.ProbeFP:
 		return summarizeFP(o)
+	case probemsg.ProbeSW:
+		return summarizeSW(o)
 	case codecprobe.JobP4:
 		return Obs{Summary: "P4", Facts: map[string]any{"pq_supported": P4Supports(o.Codec), "p4": P4Answers(o.Codec)}}
 	case codecprobe.JobP2:
@@ -118,6 +120,27 @@ func summarizeFP(o probemsg.MonObs) Obs {
 		sum += fmt.Sprintf(", %d name servers, %d mail exchangers", len(o.FP.NS), len(o.FP.MX))
 	}
 	return Obs{Summary: sum, Facts: map[string]any{"fp": o.FP}}
+}
+
+// summarizeSW keeps a software channel's signatures as facts; it sets no
+// state. A channel that could not be read says so: it is unread, never
+// unsigned (Stage 7 plan, "Risks").
+func summarizeSW(o probemsg.MonObs) Obs {
+	if o.SW == nil || o.Outcome != probemsg.OutcomeOK {
+		sum := "software channel unread: " + strings.ReplaceAll(o.Outcome, "_", " ")
+		if o.Error != "" {
+			sum += ": " + o.Error
+		}
+		return Obs{Summary: sum}
+	}
+	if o.SW.Unsigned {
+		return Obs{Summary: "software channel: no signature found", Facts: map[string]any{"sw": o.SW}}
+	}
+	var ks []string
+	for _, k := range o.SW.Keys() {
+		ks = append(ks, keyName(k))
+	}
+	return Obs{Summary: "software channel signed with " + strings.Join(ks, ", "), Facts: map[string]any{"sw": o.SW}}
 }
 
 func tlsLine(r tlsprobe.Result) string {

@@ -180,6 +180,8 @@ func (w *world) digest(group string) string {
 		UNION ALL SELECT 'dh' || row(x.*)::text FROM pqr.dsync_hold x WHERE tenant_id IS DISTINCT FROM $1::uuid
 		UNION ALL SELECT 'aks' || row(k.id, k.service)::text FROM pqr.api_key k WHERE tenant_id IS DISTINCT FROM $1::uuid
 		UNION ALL SELECT 'pg' || row(x.*)::text FROM pqr.platform_grant x WHERE supplier_id IS DISTINCT FROM $2::uuid
+		UNION ALL SELECT 'sc' || row(x.id, x.removed_at)::text FROM pqr.sw_channel x
+		  WHERE x.tenant_id IS DISTINCT FROM $1::uuid AND (x.tenant_id IS NOT NULL OR x.supplier_id IS DISTINCT FROM $2::uuid)
 		UNION ALL SELECT 'ob' || row(x.id, x.state, x.refusals)::text FROM pqr.offline_batch x
 		  WHERE x.tenant_id IS DISTINCT FROM $1::uuid AND (x.tenant_id IS NOT NULL OR x.supplier_id IS DISTINCT FROM $2::uuid)
 		UNION ALL SELECT 'a' || row(a.*)::text FROM pqr.artefact a WHERE supplier_id IS DISTINCT FROM $2::uuid

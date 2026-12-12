@@ -55,6 +55,17 @@ func PlanTarget(id int64, protocol string, day time.Time) []sched.Job {
 		return sched.Plan(sched.Endpoint{ID: sid, Kind: sched.SSH}, day)
 	case probemsg.ProtoSMTP:
 		return sched.Plan(sched.Endpoint{ID: sid, Kind: sched.Mail}, day)
+	case probemsg.ProtoSW:
+		// Stage 7: a software channel weekly, on a hashed day, from a
+		// rotating region (about 1,100 reads a day at 7,600 channels).
+		d := day.UTC().Truncate(24 * time.Hour)
+		y, w := d.ISOWeek()
+		h := hash(sid, "sw", fmt.Sprintf("%d-W%02d", y, w))
+		if int(h%7) != (int(d.Weekday())+6)%7 {
+			return nil
+		}
+		return []sched.Job{{Endpoint: sid, Probe: probemsg.ProbeSW, Region: sched.Regions[(h>>8)%uint64(len(sched.Regions))],
+			At: d.Add(time.Duration((h>>16)%86000) * time.Second), Conns: 0}}
 	case probemsg.ProtoDNSSEC, probemsg.ProtoOIDC, probemsg.ProtoSAML, probemsg.ProtoFP:
 		d := day.UTC().Truncate(24 * time.Hour)
 		h := hash(sid, protocol, d.Format("2006-01-02"))
@@ -137,6 +148,9 @@ func (p *Planner) PlanDay(ctx context.Context, day time.Time) (int, error) {
 	var written int
 	err := service(ctx, p.DB, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `SELECT pqr.monitor_sync()`); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `SELECT pqr.monitor_sync_channels()`); err != nil {
 			return err
 		}
 		// Wanted at the sync just run, or within two days (a target briefly

@@ -14,6 +14,7 @@
 <label>Required by <input type="date" name="required_by" value="{{if $d.RequiredBy.Valid}}{{$d.RequiredBy.Time.Format "2006-01-02"}}{{end}}"></label>
 <button>Save</button></form>{{end}}
 
+<p class="note"><a href="/app/suppliers/{{$d.ID}}/software">Software signatures</a> · <a href="/app/fourth-parties/suppliers/{{$d.ID}}">Providers behind it</a> (where your plan includes them)</p>
 <h2>Endpoints</h2>
 <table class="list"><tr><th>Endpoint</th><th>Role</th><th>Source</th><th>Majority of three regions</th><th>Worst region</th><th>Observed</th><th>Data flow (years)</th><th></th></tr>
 {{range $d.Endpoints}}<tr{{if .Excluded}} class="excluded"{{end}}><td>{{.Host}}:{{.Port}}/{{.Protocol}}{{if .Edge}} <small>CDN</small>{{end}}</td><td>{{.Role}}</td>

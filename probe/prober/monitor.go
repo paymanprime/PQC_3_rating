@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/paymanprime/rating_pqc/discovery/dnsq"
 	"github.com/paymanprime/rating_pqc/fourthparty"
+	"github.com/paymanprime/rating_pqc/swsig"
 	"net"
 	"net/http"
 	"net/netip"
@@ -221,6 +222,20 @@ func (p *Prober) runMonitor(ctx context.Context, g probemsg.Group, r *probemsg.R
 			}
 			res, err := fourthparty.Collect(ctx, &dnsq.Client{Server: p.Monitor.Resolver, Timeout: p.Monitor.timeout()}, m.Host, j.Arg == probemsg.ArgZone)
 			o.FP = &res
+			if err != nil {
+				fail(probemsg.OutcomeProtocol, err)
+			}
+		case probemsg.ProbeSW:
+			// Stage 7: which algorithms sign a software channel. The names
+			// are checked against the deny list on every request, redirects
+			// included; nothing is verified.
+			t, err := swsig.ParseTarget(m.Entity, m.Host, m.Path)
+			if err != nil {
+				fail(probemsg.OutcomeProtocol, err)
+				break
+			}
+			res, err := swsig.Read(ctx, p.oidcClient(dial), t)
+			o.SW = &res
 			if err != nil {
 				fail(probemsg.OutcomeProtocol, err)
 			}

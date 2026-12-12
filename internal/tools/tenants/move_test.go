@@ -38,6 +38,10 @@ func seedMove(t *testing.T, db *sql.DB) {
 		('e0000000-0000-4000-8000-0000000000e2', $1, $3, 'sftp.payroll.example', 22, 'ssh', 'buyer', 'declared'),
 		('e0000000-0000-4000-8000-0000000000e3', $2, NULL, 'mx.mailer.example', 25, 'smtp', 'discovered', 'own')`, mS1, mS2, mT)
 	x(`INSERT INTO pqr.data_flow VALUES ($1, 'e0000000-0000-4000-8000-0000000000e2', 7)`, mT)
+	// Stage 7: the tenant's private channel for Payroll, and Payroll's own.
+	x(`INSERT INTO pqr.sw_channel (supplier_id, tenant_id, kind, ref, host, path, source) VALUES
+		($1, $2, 'oci', 'ghcr.io/payroll/agent:1', 'ghcr.io', '/payroll/agent:1', 'buyer'),
+		($1, NULL, 'openpgp', 'https://apt.payroll.example/InRelease', 'apt.payroll.example', '/InRelease', 'supplier')`, mS1, mT)
 	x(`INSERT INTO pqr.artefact (id, supplier_id, filename, state) VALUES ('f0000000-0000-4000-8000-0000000000f1', $1, 'cbom.json', 'converted'),
 		('f0000000-0000-4000-8000-0000000000f2', $1, 'private.pdf', 'converted')`, mS1)
 	x(`INSERT INTO pqr.answer (id, supplier_id, question_id, body, status, artefact_id) VALUES
@@ -124,7 +128,7 @@ func TestMove(t *testing.T) {
 		`SELECT count(*) FROM pqr.endpoint`: 3, `SELECT count(*) FROM pqr.campaign`: 1, `SELECT count(*) FROM pqr.webhook`: 1,
 		`SELECT count(*) FROM audit.legacy_moved`: 2, `SELECT count(*) FROM audit.log WHERE tenant_id = '` + mT + `'`: 3,
 		`SELECT count(*) FROM audit.checkpoint`: 1, `SELECT count(*) FROM pqr.session`: 0,
-		`SELECT count(*) FROM pqr.supplier WHERE name = 'Mailer GmbH'`: 1,
+		`SELECT count(*) FROM pqr.supplier WHERE name = 'Mailer GmbH'`: 1, `SELECT count(*) FROM pqr.sw_channel`: 2,
 		`SELECT count(*) FROM pqr.connector`:                           1, `SELECT count(*) FROM pqr.connector_vendor WHERE matched_by = 'person' AND applied_seq = 7`: 1,
 	} {
 		if got := count(dst, q); got != want {
@@ -181,6 +185,7 @@ func TestMove(t *testing.T) {
 	for q, want := range map[string]int{
 		`SELECT count(*) FROM pqr.tenant WHERE id = $1`: 0, `SELECT count(*) FROM pqr.supplier WHERE id = '` + mS1 + `'`: 0,
 		`SELECT count(*) FROM pqr.supplier WHERE id = '` + mS2 + `'`: 1, `SELECT count(*) FROM pqr.answer`: 0, `SELECT count(*) FROM pqr.artefact`: 0,
+		`SELECT count(*) FROM pqr.sw_channel`: 0,
 		`SELECT count(*) FROM pqr.endpoint WHERE supplier_id = '` + mS2 + `'`: 1, `SELECT count(*) FROM pqr.app_user`: 1,
 		`SELECT count(*) FROM pqr.audit_log WHERE tenant_id = $1`: 0, `SELECT count(*) FROM pqr.audit_log WHERE redacted_at IS NOT NULL`: 2,
 		`SELECT count(*) FROM pqr.audit_log WHERE tenant_id = '` + mU + `'`: 2, `SELECT count(*) FROM pqr.tenant_flag`: 1,
