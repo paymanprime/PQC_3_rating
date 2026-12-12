@@ -162,7 +162,11 @@ func TestRFC9980(t *testing.T) {
 
 // TestGoChecksumDB reads the verifier key compiled into the go command.
 func TestGoChecksumDB(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join(runtime.GOROOT(), "src/cmd/go/internal/modfetch/key.go"))
+	root, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		t.Skip("no go command to ask for GOROOT")
+	}
+	b, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(root)), "src/cmd/go/internal/modfetch/key.go"))
 	if err != nil {
 		t.Skip("Go source not installed")
 	}

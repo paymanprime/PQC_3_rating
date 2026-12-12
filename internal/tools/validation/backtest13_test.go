@@ -54,8 +54,7 @@ func TestBacktest13(t *testing.T) {
 	p, _ := score.LookupProfile(score.DefaultProfile)
 	want := 0
 	for _, x := range port {
-		a, c := score.Score(x.Snapshot, p, m11)
-		_ = c
+		a, _ := score.Score(x.Snapshot, p, m11)
 		d, _ := score.Score(x.Snapshot, p, m13)
 		moves := a.Band != d.Band || math.Abs(d.Score-a.Score) > 1
 		if moves {
