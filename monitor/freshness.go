@@ -51,5 +51,24 @@ func (d *Deps) freshness(ctx context.Context, _ *sql.Tx, _ jobq.Job) error {
 		d.Metric(ctx, "EndpointsMonitored", float64(f.Wanted))
 		d.Metric(ctx, "SuppliersMonitored", float64(f.Suppliers))
 	}
+	// Stage 7: observations' day partitions. Fewer than three days ahead,
+	// or an old day held without its rollup, alarms.
+	ahead, held, err := d.PartitionHealth(ctx)
+	if err != nil {
+		return err
+	}
+	if d.Metric != nil {
+		d.Metric(ctx, "ObservationDaysAhead", float64(ahead))
+		d.Metric(ctx, "ObservationDaysHeld", float64(held))
+	}
 	return nil
+}
+
+// PartitionHealth counts the days ahead that have a partition, and the old
+// days held because a day they hold has no rollup.
+func (d *Deps) PartitionHealth(ctx context.Context) (ahead, held int, err error) {
+	err = service(ctx, d.DB, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT days_ahead, held FROM pqr.observation_partition_health((now() AT TIME ZONE 'UTC')::date)`).Scan(&ahead, &held)
+	})
+	return ahead, held, err
 }

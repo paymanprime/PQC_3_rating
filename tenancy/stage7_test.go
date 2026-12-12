@@ -9,7 +9,8 @@ import (
 	"github.com/paymanprime/rating_pqc/tenancy"
 )
 
-var tablesStage7 = []string{"fp_edge", "fp_subject", "sw_channel", "ct_log", "ct_found", "ct_compare"}
+var tablesStage7 = []string{"fp_edge", "fp_subject", "sw_channel", "ct_log", "ct_found", "ct_compare",
+	"observation_daily", "observation_rollup", "observation_archive_span"}
 
 func init() { tables = append(tables, tablesStage7...) }
 
@@ -31,6 +32,9 @@ func seedStage7(t *testing.T, e *env, x func(string, ...any), id func(string) st
 	x(`INSERT INTO pqr.ct_log (name, url, created_by) VALUES ('argon', 'https://ct.example/argon', 't')`)
 	x(`INSERT INTO pqr.ct_found (host, supplier_id, log_id, entry_index, entry_time) SELECT 'new.payroll.example', $1, id, 1, now() FROM pqr.ct_log`, S1)
 	x(`INSERT INTO pqr.ct_compare (day, domain, supplier_id, api_names, found, extra, since) VALUES (current_date, 'payroll.example', $1, 1, 1, 0, now())`, S1)
+	// Observation rollups (the archive's span is the migration's).
+	x(`INSERT INTO pqr.observation_daily (day, target_id, probe, region, observations, ok) VALUES (current_date - 1, 1, 'P1a', 'us-east-1', 3, 3)`)
+	x(`INSERT INTO pqr.observation_rollup (day, rows) VALUES (current_date - 1, 3)`)
 	// Software channels: S1's own, A's and B's private ones for S1, S2's own.
 	for _, c := range []struct{ name, sup, ten, src, path string }{
 		{"sw_s1", S1, "", "supplier", "/s1"}, {"sw_s1_A", S1, A, "buyer", "/a"}, {"sw_s1_B", S1, B, "buyer", "/b"}, {"sw_s2", S2, "", "supplier", "/s2"},
@@ -66,7 +70,7 @@ func (e *env) allowedStage7(pr principal, table string, r row, onList func(strin
 			return r["subject"] == "login.payroll.example" && ((buyer && onList(S1)) || (contact && p.Supplier == S1))
 		}
 		return false
-	case "fp_subject", "ct_log", "ct_found", "ct_compare":
+	case "fp_subject", "ct_log", "ct_found", "ct_compare", "observation_daily", "observation_rollup", "observation_archive_span":
 		return service
 	case "sw_channel":
 		_, private := r["tenant_id"]
@@ -84,6 +88,8 @@ var wantStage7 = map[string]int{
 	"S2-contact/sw_channel": 1, "service/sw_channel": 4, "signer/sw_channel": -1,
 	"service/ct_log": 1, "service/ct_found": 1, "service/ct_compare": 1, "A-owner/ct_found": 0, "S1-contact/ct_found": 0,
 	"worker-A/ct_log": 0, "signer/ct_found": -1,
+	"service/observation_daily": 1, "service/observation_rollup": 1, "service/observation_archive_span": 1, "A-owner/observation_daily": 0,
+	"S1-contact/observation_rollup": 0,
 }
 
 func (e *env) checkWritesStage7(t *testing.T, c *checker) {
@@ -101,6 +107,9 @@ func (e *env) checkWritesStage7(t *testing.T, c *checker) {
 	c.ok(e.try(t, s1, `INSERT INTO pqr.ct_found (host, supplier_id, log_id, entry_index, entry_time) VALUES ('x.payroll.example', $1, 1, 2, now())`, S1) == "denied",
 		"S1 recorded a hostname")
 	c.ok(e.try(t, worker, `UPDATE pqr.ct_log SET position = 0`) == "0", "worker-A moved a log's position")
+	c.ok(e.try(t, svc, `DELETE FROM pqr.observation_rollup`) == "denied", "the service deleted a rollup marker directly")
+	c.ok(e.try(t, ownerA, `SELECT pqr.observation_rollup_day(current_date)`) != "1", "A's owner rolled up a day")
+	c.ok(e.try(t, ownerA, `SELECT pqr.observation_ensure_day(current_date + 30)`) != "1", "A's owner created a partition")
 
 	// Software channels: a buyer declares for a supplier on its list, as
 	// itself; a supplier for itself; discovery as the service.

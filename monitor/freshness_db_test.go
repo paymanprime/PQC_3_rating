@@ -52,4 +52,9 @@ func TestFreshness(t *testing.T) {
 	if got["SuppliersMonitored"] != 1 || got["EndpointsMonitored"] != 3 {
 		t.Errorf("metrics %v", got)
 	}
+	// Tomorrow and seven days after it have partitions (today is in the
+	// archive the migration made); nothing is held.
+	if got["ObservationDaysAhead"] != 8 || got["ObservationDaysHeld"] != 0 {
+		t.Errorf("partition metrics %v", got)
+	}
 }

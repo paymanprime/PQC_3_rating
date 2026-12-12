@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -373,18 +374,24 @@ func (e *env) loadMirror(t *testing.T) {
 func TestEveryTableIsForcedAndListed(t *testing.T) {
 	e := setup(t)
 	rs, err := e.su.Query(`SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c
-		JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'pqr' AND c.relkind = 'r' ORDER BY 1`)
+		JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'pqr' AND c.relkind IN ('r', 'p') ORDER BY 1`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rs.Close()
 	var got []string
+	// Stage 7: observations' day partitions are forced too, but the suite
+	// reads them through their parent (pqr.observation).
+	partition := regexp.MustCompile(`^observation_([0-9]{8}|archive|test_future)$`)
 	for rs.Next() {
 		var name string
 		var rls, force bool
 		rs.Scan(&name, &rls, &force) //nolint:errcheck
 		if !rls || !force {
 			t.Errorf("pqr.%s: row security enabled %v, forced %v", name, rls, force)
+		}
+		if partition.MatchString(name) {
+			continue
 		}
 		got = append(got, name)
 	}
