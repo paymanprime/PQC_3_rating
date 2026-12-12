@@ -62,6 +62,14 @@ readiness rating, and this stage builds the rating's Stage 7 as planned.
   read everything else from suppliers. Reads are HTTPS only. A registry
   gets an anonymous bearer token. Redirects are followed only to HTTPS, at
   most three. Files are capped at 4 MB.
+- **Checksum-database keys of every signed-note type.** Go 1.27's key list
+  carries an ML-DSA-44 key (C2SP signed-note type 0x06, timestamped
+  checkpoint cosignatures) beside sum.golang.org's Ed25519 key; CI found it.
+  The reader knows types 0x01, 0x02, 0x04, 0x05 and 0x06. A
+  checksum-database channel may be 2,048 characters long, where URLs and
+  images stay at 500 (`swsig.MaxRef`, migrations 0018 and 0022), so an
+  ML-DSA-44 key can be declared and earns its post-quantum credit under
+  1.3.
 - **A channel that could not be read is unread, never unsigned.** It is
   shown as such and contributes nothing to a rating.
 - **Three sources.** A supplier declares channels in its portal, and every

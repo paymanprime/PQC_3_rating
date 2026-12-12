@@ -28,5 +28,12 @@ RETURNS TABLE (region text, wanted bigint, fresh bigint)
 REVOKE ALL ON FUNCTION freshness_by_region(interval) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION freshness_by_region(interval) TO pqr_app;
 
+-- A software channel's target carries its reference in the path; a Go
+-- checksum-database key may be ML-DSA-44 (signed-note type 0x06, as in Go
+-- 1.27's key list), about 1,760 characters (swsig.MaxRef).
+ALTER TABLE target DROP CONSTRAINT target_path_check;
+ALTER TABLE target ADD CONSTRAINT target_path_check CHECK (path = '' OR (path ~ '^/[!-~]*$'
+  AND length(path) <= CASE WHEN protocol = 'swsig' THEN 2049 ELSE 512 END));
+
 RESET ROLE;
 RESET search_path;

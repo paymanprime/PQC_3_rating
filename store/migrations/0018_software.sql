@@ -16,9 +16,10 @@ CREATE TABLE sw_channel (
   supplier_id uuid NOT NULL REFERENCES supplier,
   tenant_id   uuid REFERENCES tenant ON DELETE CASCADE,   -- the declaring buyer; NULL when the supplier declared it or discovery found it
   kind        text NOT NULL CHECK (kind IN ('openpgp', 'openpgp-keys', 'x509', 'sigstore', 'oci', 'gosumdb')),
-  ref         text NOT NULL CHECK (length(ref) BETWEEN 1 AND 500 AND ref !~ '[[:space:][:cntrl:]]'),  -- as declared
+  ref         text NOT NULL CHECK (length(ref) BETWEEN 1 AND CASE WHEN kind = 'gosumdb' THEN 2048 ELSE 500 END
+                                   AND ref !~ '[[:space:][:cntrl:]]'),  -- as declared; a checksum-database key may be ML-DSA-44 (swsig.MaxRef)
   host        text NOT NULL CHECK (host ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'),
-  path        text NOT NULL CHECK (path ~ '^/[!-~]*$' AND length(path) <= 512),
+  path        text NOT NULL CHECK (path ~ '^/[!-~]*$' AND length(path) <= CASE WHEN kind = 'gosumdb' THEN 2049 ELSE 512 END),
   source      text NOT NULL CHECK (source IN ('supplier', 'buyer', 'discovered')),
   created_by  uuid,
   created_at  timestamptz NOT NULL DEFAULT now(),

@@ -146,8 +146,17 @@ func rawSigKey(sig []byte) (score.Key, bool) {
 	return score.Key{}, false
 }
 
-// GoNoteKey reads a Go checksum-database verifier key (name+hash+key); the
-// first byte of the key is the algorithm, 1 for Ed25519.
+// GoNoteKey reads a Go checksum-database verifier key (name+hash+key), or
+// any C2SP signed-note verifier key: the key's first byte is its signature
+// type (c2sp.org/signed-note).
+//
+//	0x01  Ed25519 (the checksum database's own key)
+//	0x02  ECDSA, the key as DER SPKI (transparency-dev witnesses)
+//	0x04  timestamped Ed25519 checkpoint cosignatures (c2sp.org/tlog-cosignature)
+//	0x05  RFC 6962 tree-head signatures, the key as DER SPKI (c2sp.org/static-ct-api)
+//	0x06  timestamped ML-DSA-44 checkpoint cosignatures (c2sp.org/tlog-cosignature)
+//
+// Go 1.27's key list carries a 0x06 key beside the Ed25519 one.
 func GoNoteKey(vkey string) (Sig, error) {
 	parts := strings.SplitN(vkey, "+", 3) // the key's base64 may itself contain '+'
 	if len(parts) != 3 {
@@ -157,10 +166,35 @@ func GoNoteKey(vkey string) (Sig, error) {
 	if err != nil || len(k) < 1 {
 		return Sig{}, errors.New("note: malformed key")
 	}
-	if k[0] == 1 && len(k) == 33 {
-		return Sig{Format: "go-note", Key: score.Key{Alg: "ed25519"}, Confidence: 1, Detail: parts[0]}, nil
+	sig := func(key score.Key, kind string) (Sig, error) {
+		d := parts[0]
+		if kind != "" {
+			d += " (" + kind + ")"
+		}
+		return Sig{Format: "go-note", Key: key, Confidence: 1, Detail: d}, nil
 	}
-	return Sig{}, fmt.Errorf("note: algorithm %d", k[0])
+	switch t, pub := k[0], k[1:]; {
+	case t == 0x01 && len(pub) == 32:
+		return sig(score.Key{Alg: "ed25519"}, "")
+	case t == 0x04 && len(pub) == 32:
+		return sig(score.Key{Alg: "ed25519"}, "cosignature")
+	case t == 0x06 && len(pub) == 1312: // FIPS 204: an ML-DSA-44 public key is 1,312 bytes
+		return sig(score.Key{Alg: "ml-dsa", Param: "ML-DSA-44"}, "cosignature")
+	case t == 0x02 || t == 0x05:
+		key, err := SPKIKey(pub)
+		if err != nil {
+			return Sig{}, fmt.Errorf("note: type %d: %w", t, err)
+		}
+		if t == 0x02 && key.Alg != "ecdsa" {
+			return Sig{}, fmt.Errorf("note: type 2 holds a %s key, not ECDSA", key.Alg)
+		}
+		kind := "witness"
+		if t == 0x05 {
+			kind = "RFC 6962 tree head"
+		}
+		return sig(key, kind)
+	}
+	return Sig{}, fmt.Errorf("note: algorithm %d with a %d-byte key", k[0], len(k)-1)
 }
 
 // --- Container images ---------------------------------------------------

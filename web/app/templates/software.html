@@ -14,7 +14,7 @@
 <form method="post" action="{{if eq .Role "supplier"}}/portal/software{{else}}/app/suppliers/{{$d.SupplierID}}/software{{end}}" class="row">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Kind <select name="kind">{{range $d.Kinds}}<option value="{{.}}">{{index $d.KindNames .}}</option>{{end}}</select></label>
-<label>Where <input name="ref" required maxlength="500" placeholder="https://packages.example.com/dists/stable/InRelease"></label>
+<label>Where <input name="ref" required maxlength="2048" placeholder="https://packages.example.com/dists/stable/InRelease"></label>
 <button>Declare</button>
 </form>
 <p class="note">An https:// URL for a signature, keyring, certificate or bundle; an image as registry/repository:tag (a bare repository is on Docker Hub); a checksum database's verifier key as name+hash+key.{{if ne .Role "supplier"}} A channel you declare is seen by your organisation only.{{end}}</p>

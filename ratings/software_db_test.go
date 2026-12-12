@@ -3,6 +3,7 @@ package ratings
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"testing"
 	"time"
 
@@ -39,6 +40,10 @@ func TestSoftwareAssets(t *testing.T) {
 		{"", swsig.KindX509, "https://payroll-co.com/old.pem",
 			&swsig.Result{Kind: swsig.KindX509, Sigs: []swsig.Sig{{Format: "x509", Key: score.Key{Alg: "rsa", Bits: 1024}, Confidence: 1}}}, "ok", "40 days"},
 		{"", swsig.KindSigstore, "https://payroll-co.com/rel.sigstore.json", nil, "protocol_error", "1 day"},
+		// A checksum-database key of ML-DSA-44 (signed-note type 0x06): about
+		// 1,760 characters, through the channel and the target.
+		{tB, swsig.KindGoSumDB, "sum.payroll-co.com+01234567+" + base64.StdEncoding.EncodeToString(append([]byte{0x06}, make([]byte, 1312)...)),
+			&swsig.Result{Kind: swsig.KindGoSumDB, Sigs: []swsig.Sig{{Format: "go-note", Key: score.Key{Alg: "ml-dsa", Param: "ML-DSA-44"}, Confidence: 1}}}, "ok", "1 day"},
 	} {
 		tg, err := swsig.ParseChannel(c.kind, c.ref)
 		if err != nil {
@@ -85,8 +90,13 @@ func TestSoftwareAssets(t *testing.T) {
 	if got := sw(a); len(got) != 2 || got[apt].Keys[0].Alg != "dsa" || got[img].Keys[0].Alg != "lms" || !got[apt].Declared || got[apt].Omega != OmegaSoftware {
 		t.Fatalf("Alpha's software assets: %+v", got)
 	}
-	if got := sw(b); len(got) != 1 || got[apt].ID != apt {
-		t.Fatalf("Beta's software assets (it must not see Alpha's image): %+v", got)
+	if got := sw(b); len(got) != 2 || got[apt].ID != apt {
+		t.Fatalf("Beta's software assets (it must not see Alpha's image; it sees its own key): %+v", got)
+	}
+	for id, x := range sw(b) {
+		if id != apt && (len(x.Keys) != 1 || x.Keys[0].Param != "ML-DSA-44") {
+			t.Errorf("Beta's checksum-database key: %+v", x)
+		}
 	}
 	plain := *a
 	plain.Snapshot.Assets = nil

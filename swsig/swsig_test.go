@@ -170,15 +170,63 @@ func TestGoChecksumDB(t *testing.T) {
 	if err != nil {
 		t.Skip("Go source not installed")
 	}
-	k := regexp.MustCompile(`"(sum\.golang\.org\+[0-9a-f]+\+[A-Za-z0-9+/=]+)"`).FindSubmatch(b)
-	if k == nil {
+	// Every checksum-database key the toolchain knows: Ed25519 always, and
+	// from Go 1.27 an ML-DSA-44 cosignature key (type 0x06) as well.
+	ks := regexp.MustCompile(`"(sum\.golang\.org\+[0-9a-f]+\+[A-Za-z0-9+/=]+)"`).FindAllSubmatch(b, -1)
+	if len(ks) == 0 {
 		t.Fatal("no key in key.go")
 	}
-	s, err := GoNoteKey(string(k[1]))
-	if err != nil || s.Key.Alg != "ed25519" {
-		t.Fatal(s, err)
+	ed := false
+	for _, k := range ks {
+		s, err := GoNoteKey(string(k[1]))
+		if err != nil {
+			t.Fatalf("%.40s...: %v", k[1], err)
+		}
+		ed = ed || s.Key.Alg == "ed25519"
+		t.Logf("go %s: checksum database key %s is %s %s", runtime.Version(), s.Detail, s.Key.Alg, s.Key.Param)
 	}
-	t.Logf("go %s: checksum database key %s is %s", runtime.Version(), s.Detail, s.Key.Alg)
+	if !ed {
+		t.Error("no Ed25519 key for sum.golang.org")
+	}
+}
+
+// TestNoteKeyTypes: each C2SP signed-note key type the reader knows, and
+// the ones it refuses.
+func TestNoteKeyTypes(t *testing.T) {
+	vkey := func(typ byte, pub []byte) string {
+		return "log.example+01234567+" + base64.StdEncoding.EncodeToString(append([]byte{typ}, pub...))
+	}
+	edpub, _, _ := ed25519.GenerateKey(rand.Reader)
+	ek, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	spki, _ := x509.MarshalPKIXPublicKey(&ek.PublicKey)
+	rk, _ := rsa.GenerateKey(rand.Reader, 2048)
+	rspki, _ := x509.MarshalPKIXPublicKey(&rk.PublicKey)
+	for _, c := range []struct {
+		vkey, want, detail string
+	}{
+		{vkey(0x01, edpub), "ed25519", "log.example"},
+		{vkey(0x04, edpub), "ed25519", "log.example (cosignature)"},
+		{vkey(0x06, make([]byte, 1312)), "ml-dsa ML-DSA-44", "log.example (cosignature)"},
+		{vkey(0x02, spki), "ecdsa P-256", "log.example (witness)"},
+		{vkey(0x05, rspki), "rsa-2048", "log.example (RFC 6962 tree head)"},
+	} {
+		s, err := GoNoteKey(c.vkey)
+		if err != nil || strings.TrimSpace(s.Key.Alg+" "+s.Key.Param) != c.want && keyString(s) != c.want || s.Detail != c.detail {
+			t.Errorf("%s: %+v %v", c.want, s, err)
+		}
+	}
+	// A cosignature key is a channel like any other, named by its host.
+	if tg, err := ParseChannel(KindGoSumDB, "sum.golang.org+01234567+"+base64.StdEncoding.EncodeToString(append([]byte{0x06}, make([]byte, 1312)...))); err != nil || tg.Host != "sum.golang.org" {
+		t.Errorf("an ML-DSA-44 key as a channel: %+v %v", tg, err)
+	}
+	if _, err := ParseChannel(KindX509, "https://x.example/"+strings.Repeat("a", 500)); err == nil {
+		t.Error("a 518-character URL")
+	}
+	for _, bad := range []string{vkey(0x01, edpub[:31]), vkey(0x06, make([]byte, 1311)), vkey(0x02, rspki), vkey(0x03, edpub), vkey(0x02, []byte("x")), "log.example+01"} {
+		if s, err := GoNoteKey(bad); err == nil {
+			t.Errorf("accepted %.60s: %+v", bad, s)
+		}
+	}
 }
 
 func selfCert(t testing.TB, pub, priv any) []byte {

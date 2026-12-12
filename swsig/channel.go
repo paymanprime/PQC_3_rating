@@ -72,8 +72,11 @@ type Target struct {
 // database takes its verifier key, name+hash+key.
 func ParseChannel(kind, ref string) (Target, error) {
 	ref = strings.TrimSpace(ref)
-	if len(ref) == 0 || len(ref) > 500 || strings.ContainsFunc(ref, func(r rune) bool { return r <= ' ' || r > '~' }) {
+	if len(ref) == 0 || strings.ContainsFunc(ref, func(r rune) bool { return r <= ' ' || r > '~' }) {
 		return Target{}, errors.New("give one URL, image or key, without spaces")
+	}
+	if max := MaxRef(kind); len(ref) > max {
+		return Target{}, fmt.Errorf("at most %d characters", max)
 	}
 	switch kind {
 	case KindOpenPGP, KindOpenPGPKeys, KindX509, KindSigstore:
@@ -125,17 +128,27 @@ func ParseChannel(kind, ref string) (Target, error) {
 		}
 		return Target{kind, host, "/" + repo + sep + tag}, nil
 	case KindGoSumDB:
-		s, err := GoNoteKey(ref)
-		if err != nil {
+		if _, err := GoNoteKey(ref); err != nil {
 			return Target{}, err
 		}
-		name := strings.ToLower(s.Detail)
+		name := strings.ToLower(strings.SplitN(ref, "+", 2)[0])
 		if !publicName(name) {
 			return Target{}, errors.New("the key's name is not a host name")
 		}
 		return Target{kind, name, "/" + ref}, nil
 	}
 	return Target{}, fmt.Errorf("kind %q", kind)
+}
+
+// MaxRef is the longest reference a channel of the kind may have: a URL or
+// an image 500 characters, a checksum-database key 2,048, since an ML-DSA-44
+// key (signed-note type 0x06) is about 1,760 characters in base64. The
+// database's limits match (migrations 0018 and 0022).
+func MaxRef(kind string) int {
+	if kind == KindGoSumDB {
+		return 2048
+	}
+	return 500
 }
 
 // ParseTarget checks a target as monitoring stores it (the probe hosts check
