@@ -27,7 +27,13 @@ var ClientVersion = VersionFor("pqr.example")
 // printable ASCII without spaces in the software version and a comment after
 // one space; the whole line stays under 255 bytes.
 func VersionFor(scannerDomain string) string {
-	return "SSH-2.0-pqr_probe_1.0 +https://" + scannerDomain + "/probing.txt"
+	return "SSH-2.0-pqr_probe_1.0 +" + ProbingURL(scannerDomain)
+}
+
+// ProbingURL is the probe description file (RFC 9511) that every scanner
+// name serves (web/responder): every probe that can carry a URL names it.
+func ProbingURL(scannerDomain string) string {
+	return "https://" + scannerDomain + "/.well-known/probing.txt"
 }
 
 // OpenSSH 10 client defaults (ssh_config(5)), so the probe sees what a

@@ -188,7 +188,7 @@ func Fetch(ctx context.Context, c *http.Client, u string, domains []string, enti
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "pqr-probe/0.5 (+https://pqr.example/probing.txt)")
+	req.Header.Set("User-Agent", "pqr-probe/1")
 	resp, err := c.Do(req)
 	if err != nil {
 		return nil, err

@@ -262,7 +262,10 @@ func TestMonitorSSH(t *testing.T) {
 
 func TestMonitorIdentityProvider(t *testing.T) {
 	p, st, g := newProber(t)
+	p.Monitor.UserAgent = UserAgentFor("scan.probe.test")
+	var agents []string
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		agents = append(agents, r.UserAgent())
 		switch r.URL.Path {
 		case "/.well-known/openid-configuration":
 			fmt.Fprint(w, `{"issuer":"https://login.probe.test","jwks_uri":"https://keys.probe.test/keys","id_token_signing_alg_values_supported":["ES256"]}`)
@@ -284,6 +287,15 @@ func TestMonitorIdentityProvider(t *testing.T) {
 	o := job()
 	if o.Outcome != probemsg.OutcomeOK || o.OIDC == nil || len(o.OIDC.Keys) != 1 || o.OIDC.Keys[0].Param != "P-384" {
 		t.Fatalf("OIDC: %+v %+v", o, o.OIDC)
+	}
+	// Every request names the probe and its probing notice (RFC 9511).
+	for _, a := range agents {
+		if a != "pqr-probe/1 (+https://scan.probe.test/.well-known/probing.txt)" {
+			t.Errorf("User-Agent %q", a)
+		}
+	}
+	if len(agents) != 2 {
+		t.Errorf("%d requests", len(agents))
 	}
 	// A key-set host that has opted out is not fetched, though the issuer may be.
 	g.names["keys.probe.test"] = true

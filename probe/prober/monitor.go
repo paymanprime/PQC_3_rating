@@ -36,10 +36,14 @@ import (
 // Monitor holds the Stage 3 probes' settings. A zero value runs them with
 // the defaults below; Resolver must be set for DNSKEY.
 type Monitor struct {
-	Resolver   string        // a validating resolver, host:53, in this region (the VPC's, with DNSSEC validation on)
-	Helo       string        // EHLO name; default mailprobe.Helo
-	SSHVersion string        // SSH version string; default sshprobe.ClientVersion
-	Timeout    time.Duration // per SSH, mail, DNS or HTTP exchange; default 15 s
+	Resolver   string // a validating resolver, host:53, in this region (the VPC's, with DNSSEC validation on)
+	Helo       string // EHLO name; default mailprobe.Helo
+	SSHVersion string // SSH version string; default sshprobe.ClientVersion
+	// UserAgent names the probe and its probing notice on every HTTP request
+	// it makes (identity providers, SAML metadata, software channels); the
+	// prober sets it from the scanner zone (UserAgentFor).
+	UserAgent string
+	Timeout   time.Duration // per SSH, mail, DNS or HTTP exchange; default 15 s
 	// MTC is the Merkle Tree Certificate detector's configuration (Stage 5,
 	// PQR_MTC): the trust_anchors code point and the MTC CAs. Unset, MTC
 	// jobs report "not_configured".
@@ -397,7 +401,17 @@ func (g guardedNames) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err := g.p.Guard.CheckName(r.URL.Hostname(), g.p.now()); err != nil {
 		return nil, err
 	}
+	if ua := g.p.Monitor.UserAgent; ua != "" {
+		r = r.Clone(r.Context()) // a RoundTripper must not change its request
+		r.Header.Set("User-Agent", ua)
+	}
 	return g.next.RoundTrip(r)
+}
+
+// UserAgentFor is the HTTP probes' User-Agent for a scanner zone: the
+// product and its probe description file (RFC 9511).
+func UserAgentFor(scannerZone string) string {
+	return "pqr-probe/1 (+" + sshprobe.ProbingURL(scannerZone) + ")"
 }
 
 func connOutcome(err error) string {

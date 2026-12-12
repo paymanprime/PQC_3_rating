@@ -17,12 +17,13 @@ import (
 const ManifestName = "manifest.signed.json"
 
 // Readme is the bundle's instructions.
-const Readme = `Regulator pack
+var Readme = `Regulator pack
 
 Every file in this pack is listed, with its SHA-256 and size, in
 manifest.signed.json, whose exact bytes are signed with ML-DSA-65 (FIPS 204)
-under the context string "pqr.example export manifest v1". The public key is
-published at https://pqr.example/export-keys.json and in the method paper.
+under the context string "` + manifest.Context + `". The public key is
+published at /export-keys.json on the site that issued this pack, and in the
+method paper.
 
 To verify, with either of our verifiers:
 

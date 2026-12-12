@@ -62,7 +62,7 @@ func get(ctx context.Context, c *http.Client, u string, v any) error {
 		return fmt.Errorf("refusing non-HTTPS URL %q", u)
 	}
 	req, _ := http.NewRequestWithContext(ctx, "GET", u, nil)
-	req.Header.Set("User-Agent", "pqr-probe/0.3 (+https://pqr.example/probing.txt)")
+	req.Header.Set("User-Agent", "pqr-probe/1")
 	resp, err := c.Do(req)
 	if err != nil {
 		return err
