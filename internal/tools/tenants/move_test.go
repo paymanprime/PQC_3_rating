@@ -129,7 +129,7 @@ func TestMove(t *testing.T) {
 		`SELECT count(*) FROM audit.legacy_moved`: 2, `SELECT count(*) FROM audit.log WHERE tenant_id = '` + mT + `'`: 3,
 		`SELECT count(*) FROM audit.checkpoint`: 1, `SELECT count(*) FROM pqr.session`: 0,
 		`SELECT count(*) FROM pqr.supplier WHERE name = 'Mailer GmbH'`: 1, `SELECT count(*) FROM pqr.sw_channel`: 2,
-		`SELECT count(*) FROM pqr.connector`:                           1, `SELECT count(*) FROM pqr.connector_vendor WHERE matched_by = 'person' AND applied_seq = 7`: 1,
+		`SELECT count(*) FROM pqr.connector`: 1, `SELECT count(*) FROM pqr.connector_vendor WHERE matched_by = 'person' AND applied_seq = 7`: 1,
 	} {
 		if got := count(dst, q); got != want {
 			t.Errorf("destination: %s = %d, want %d", q, got, want)
@@ -185,7 +185,7 @@ func TestMove(t *testing.T) {
 	for q, want := range map[string]int{
 		`SELECT count(*) FROM pqr.tenant WHERE id = $1`: 0, `SELECT count(*) FROM pqr.supplier WHERE id = '` + mS1 + `'`: 0,
 		`SELECT count(*) FROM pqr.supplier WHERE id = '` + mS2 + `'`: 1, `SELECT count(*) FROM pqr.answer`: 0, `SELECT count(*) FROM pqr.artefact`: 0,
-		`SELECT count(*) FROM pqr.sw_channel`: 0,
+		`SELECT count(*) FROM pqr.sw_channel`:                                 0,
 		`SELECT count(*) FROM pqr.endpoint WHERE supplier_id = '` + mS2 + `'`: 1, `SELECT count(*) FROM pqr.app_user`: 1,
 		`SELECT count(*) FROM pqr.audit_log WHERE tenant_id = $1`: 0, `SELECT count(*) FROM pqr.audit_log WHERE redacted_at IS NOT NULL`: 2,
 		`SELECT count(*) FROM pqr.audit_log WHERE tenant_id = '` + mU + `'`: 2, `SELECT count(*) FROM pqr.tenant_flag`: 1,
