@@ -33,6 +33,7 @@
 //	admin ct log add|off ... | ct logs | ct decision        Stage 7's direct CT ingestion
 //	admin partitions plan|run [-today DATE]                 Stage 7's daily observation partitions (scheduled daily)
 //	admin signer open|status|check|pairs|decide|extend|withdraw ...   Stage 7's second-signer qualification
+//	admin measures [record|series|domains] [-month YYYY-MM] [-billing FILE]  Stage 7's month-24 measures
 //	admin residency setup|publish|subscribe|check ...      Stage 5's residency (the migrate step runs check)
 //	admin tenant move copy|switch|purge ...                Stage 5's move of a tenant between the stacks; copy takes
 //	                                                       -to-host H -to-secret ARN (the other stack's master secret)
@@ -88,7 +89,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | event publish ... | cbom ... | backtest ... | method11|method13 notify ... | ct log|logs|decision ... | partitions plan|run ... | signer open|status|check|pairs|decide|extend|withdraw ... | residency ... | tenant move ... | grading review|check ... | drill point|compare|rehearse ... | controls check|stale|period ... | audit check|checkpoint | platform ... | meter run|reconcile ... | v2 ... | v3 ... | v4 ... | v5 | v6 ... | v7 ...")
+	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | event publish ... | cbom ... | backtest ... | method11|method13 notify ... | ct log|logs|decision ... | partitions plan|run ... | signer open|status|check|pairs|decide|extend|withdraw ... | measures [record|series|domains] ... | residency ... | tenant move ... | grading review|check ... | drill point|compare|rehearse ... | controls check|stale|period ... | audit check|checkpoint | platform ... | meter run|reconcile ... | v2 ... | v3 ... | v4 ... | v5 | v6 ... | v7 ...")
 	os.Exit(2)
 }
 
@@ -175,6 +176,9 @@ func run(cmd string, args []string) error {
 	}
 	if cmd == "signer" {
 		return signerCmd(ctx, db, args)
+	}
+	if cmd == "measures" {
+		return measuresCmd(ctx, db, args)
 	}
 	if cmd == "method11" || cmd == "method13" {
 		return methodCmd(ctx, db, cmd, args)

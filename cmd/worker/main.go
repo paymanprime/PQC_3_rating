@@ -279,5 +279,6 @@ func monitoring(app *appenv.App, log *slog.Logger) *monitor.Deps {
 	if d.Metrics != nil {
 		m.Metric = d.Metrics
 	}
+	m.RegionMetric = d.RegionMetrics
 	return m
 }

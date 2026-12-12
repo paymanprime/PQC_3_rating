@@ -7,6 +7,12 @@ locals {
   # production prober, the candidate and the responder needs 4 GiB.
   host_type = local.cfg.stage5.eu.applied ? "t4g.medium" : "t4g.small"
 
+  # Stage 7: the fleet doubled for about 9,000 suppliers, two hosts more in
+  # each region. Each region's hosts take groups from one queue, so a lost
+  # host's share (its in-flight groups) returns to the queue and the others
+  # take it; four of the six reserved addresses are then in use.
+  hosts_per_region = lookup(lookup(local.cfg, "stage7", {}), "probe_hosts_per_region", 4)
+
   cfg   = jsondecode(file("${path.module}/../config.json"))
   amis  = jsondecode(file("${path.module}/amis.json"))
   ids   = local.cfg.accounts
@@ -221,6 +227,7 @@ module "use1" {
   source                = "../modules/probe_region"
   short                 = "use1"
   instance_type         = local.host_type
+  host_count            = local.hosts_per_region
   cidr                  = "10.50.0.0/16"
   scan_zone_id          = aws_route53_zone.scan.zone_id
   scan_zone_name        = local.cfg.scanner_zone
@@ -237,6 +244,7 @@ module "usw2" {
   source                = "../modules/probe_region"
   short                 = "usw2"
   instance_type         = local.host_type
+  host_count            = local.hosts_per_region
   cidr                  = "10.51.0.0/16"
   scan_zone_id          = aws_route53_zone.scan.zone_id
   scan_zone_name        = local.cfg.scanner_zone
@@ -253,6 +261,7 @@ module "euc1" {
   source                = "../modules/probe_region"
   short                 = "euc1"
   instance_type         = local.host_type
+  host_count            = local.hosts_per_region
   cidr                  = "10.52.0.0/16"
   scan_zone_id          = aws_route53_zone.scan.zone_id
   scan_zone_name        = local.cfg.scanner_zone

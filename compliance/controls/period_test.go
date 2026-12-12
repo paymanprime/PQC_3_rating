@@ -143,3 +143,36 @@ func TestLoadExports(t *testing.T) {
 		t.Error("a periodic control with a deadline passed the check")
 	}
 }
+
+// TestTypeII2028 (Stage 7 plan, "Operations"; X-10): the second window, all
+// of 2028, which Stage 7 runs inside. Its populations are 366 daily records
+// (a leap year), 52 weekly, 4 quarterly, 2 semiannual and 1 yearly; the
+// built-in matrix checks clean, and a clean 2028 export has no findings.
+func TestTypeII2028(t *testing.T) {
+	m, err := Matrix()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, l := time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2028, 12, 31, 0, 0, 0, 0, time.UTC)
+	pop := map[string]int{}
+	for _, fr := range []string{"continuous", "weekly", "quarterly", "semiannual", "yearly"} {
+		pop[fr] = len(Slots(fr, f, l))
+	}
+	t.Logf("2028 window, %d controls: populations %v", len(m), pop)
+	if pop["continuous"] != 366 || pop["weekly"] != 52 || pop["quarterly"] != 4 || pop["semiannual"] != 2 || pop["yearly"] != 1 {
+		t.Errorf("populations %v", pop)
+	}
+	if p := Check(m); len(p) > 0 {
+		t.Errorf("matrix: %v", p)
+	}
+	// Every slot of every periodic control recorded on time: no findings.
+	var in []Instance
+	for _, c := range m {
+		for _, s := range Slots(c.Frequency, f, l) {
+			in = append(in, Instance{Control: c.ID, At: s[0].Add(6 * time.Hour), OK: true})
+		}
+	}
+	if cov, fs := Coverage(m, f, l, in, nil, nil); len(fs) > 0 {
+		t.Errorf("a clean 2028 window has %d findings, first %v (coverage %v)", len(fs), fs[0], len(cov))
+	}
+}

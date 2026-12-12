@@ -23,6 +23,9 @@ type Deps struct {
 	Log        *slog.Logger
 	// Metric reports a number to CloudWatch (dispatch counts); nil drops it.
 	Metric func(ctx context.Context, name string, v float64)
+	// RegionMetric reports a number for one probe region (Stage 7's
+	// freshness by region); nil drops it.
+	RegionMetric func(ctx context.Context, name, region string, v float64)
 }
 
 func (d *Deps) now() time.Time {

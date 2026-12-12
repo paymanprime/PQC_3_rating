@@ -51,6 +51,17 @@ func (d *Deps) freshness(ctx context.Context, _ *sql.Tx, _ jobq.Job) error {
 		d.Metric(ctx, "EndpointsMonitored", float64(f.Wanted))
 		d.Metric(ctx, "SuppliersMonitored", float64(f.Suppliers))
 	}
+	// Stage 7: freshness by region, on the TLS endpoints every region
+	// probes daily; each region alarms on its own.
+	rs, err := d.ReadRegionFreshness(ctx)
+	if err != nil {
+		return err
+	}
+	if d.RegionMetric != nil {
+		for _, r := range rs {
+			d.RegionMetric(ctx, "RegionObservedWithin26hPercent", r.Region, r.Percent())
+		}
+	}
 	// Stage 7: observations' day partitions. Fewer than three days ahead,
 	// or an old day held without its rollup, alarms.
 	ahead, held, err := d.PartitionHealth(ctx)
@@ -62,6 +73,34 @@ func (d *Deps) freshness(ctx context.Context, _ *sql.Tx, _ jobq.Job) error {
 		d.Metric(ctx, "ObservationDaysHeld", float64(held))
 	}
 	return nil
+}
+
+// RegionFreshness is one probe region's reading.
+type RegionFreshness struct {
+	Region string
+	Freshness
+}
+
+// ReadRegionFreshness reads each region's share of the TLS endpoints
+// observed from it within FreshWithin.
+func (d *Deps) ReadRegionFreshness(ctx context.Context) ([]RegionFreshness, error) {
+	var out []RegionFreshness
+	err := service(ctx, d.DB, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT region, wanted, fresh FROM pqr.freshness_by_region($1::interval)`, FreshWithin.String())
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var r RegionFreshness
+			if err := rows.Scan(&r.Region, &r.Wanted, &r.Fresh); err != nil {
+				return err
+			}
+			out = append(out, r)
+		}
+		return rows.Err()
+	})
+	return out, err
 }
 
 // PartitionHealth counts the days ahead that have a partition, and the old

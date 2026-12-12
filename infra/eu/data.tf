@@ -104,7 +104,7 @@ resource "aws_db_instance" "this" {
   engine_version                      = "17"
   instance_class                      = local.production ? "db.t4g.small" : "db.t4g.micro"
   allocated_storage                   = 20
-  max_allocated_storage               = 50
+  max_allocated_storage               = lookup(lookup(local.cfg, "stage7", {}), "db_max_storage", 200) # Stage 7: 90 days of partitioned observations
   storage_type                        = "gp3"
   storage_encrypted                   = true
   kms_key_id                          = aws_kms_key.app_data.arn

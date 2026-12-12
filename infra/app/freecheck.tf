@@ -334,7 +334,7 @@ resource "aws_db_instance" "this" {
   engine_version                      = "17"
   instance_class                      = local.production ? "db.t4g.small" : "db.t4g.micro"
   allocated_storage                   = 20
-  max_allocated_storage               = 50
+  max_allocated_storage               = local.stage7.db_max_storage # Stage 7: about 77 million raw observations over 90 days
   storage_type                        = "gp3"
   storage_encrypted                   = true
   kms_key_id                          = aws_kms_key.app_data.arn
@@ -647,7 +647,7 @@ resource "aws_ecs_task_definition" "freecheck" {
       command                = each.value.command
       essential              = true
       readonlyRootFilesystem = true
-      environment            = [for k, v in merge(local.fc_env, local.stage3_env, lookup(local.stage4_env, each.key, {}), local.stage5_env, lookup(local.stage5_task_env, each.key, {}), lookup(local.stage6_env, each.key, {}), local.container_db[each.key].env) : { name = k, value = v }]
+      environment            = [for k, v in merge(local.fc_env, local.stage3_env, lookup(local.stage4_env, each.key, {}), local.stage5_env, lookup(local.stage5_task_env, each.key, {}), lookup(local.stage6_env, each.key, {}), lookup(local.stage7_env, each.key, {}), local.container_db[each.key].env) : { name = k, value = v }]
       secrets                = [for k, v in local.container_db[each.key].secrets : { name = k, valueFrom = v }]
       mountPoints            = [{ sourceVolume = "tmp", containerPath = "/tmp", readOnly = false }]
       portMappings           = [for p in each.value.ports : { containerPort = p, protocol = "tcp" }]

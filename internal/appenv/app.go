@@ -48,7 +48,10 @@ import (
 //	PQR_REQUIRE_PASSKEYS                            "false" lets owners act without a passkey (development only)
 //	PQR_STAFF_V3_GRADERS                            V3's outside graders: they sign in like signers, to the blind view only
 //	PQR_STAFF_ANALYSTS                              the evidence analysts (Stage 5): they grade the queue; a signer
-//	                                                approves their band-moving grades and grades a 10% sample again
+//	                                                approves their band-moving grades and grades a 10% sample again;
+//	                                                one qualified as second signer (Stage 7) signs others' grades
+//	PQR_DB_REPLICA_HOST                             a read replica for the portfolio-wide views (Stage 7); unset reads
+//	                                                the primary (PQR_REPLICA_DATABASE_URL overrides it locally)
 func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error) {
 	cfg := app.Config{
 		BaseURL:          a.Deps.BaseURL,
@@ -69,6 +72,14 @@ func (a *App) AppServer(ctx context.Context, insecure bool) (*app.Server, error)
 	s, err := app.New(cfg, a.Deps.DB, a.Log)
 	if err != nil {
 		return nil, err
+	}
+	// Stage 7: the fourth-party views read a replica when there is one.
+	if rdsn, err := ReplicaDSN(ctx, a.AWS); err != nil {
+		return nil, err
+	} else if rdsn != "" {
+		if s.Replica, err = store.Open(ctx, rdsn); err != nil {
+			return nil, fmt.Errorf("replica database: %w", err)
+		}
 	}
 	if s.Region, err = Region(); err != nil {
 		return nil, err

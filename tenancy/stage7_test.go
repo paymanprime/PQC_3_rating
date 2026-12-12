@@ -10,7 +10,7 @@ import (
 )
 
 var tablesStage7 = []string{"fp_edge", "fp_subject", "sw_channel", "ct_log", "ct_found", "ct_compare",
-	"observation_daily", "observation_rollup", "observation_archive_span", "signer_qualification"}
+	"observation_daily", "observation_rollup", "observation_archive_span", "signer_qualification", "measure_value"}
 
 func init() { tables = append(tables, tablesStage7...) }
 
@@ -35,6 +35,9 @@ func seedStage7(t *testing.T, e *env, x func(string, ...any), id func(string) st
 	// Observation rollups (the archive's span is the migration's).
 	x(`INSERT INTO pqr.observation_daily (day, target_id, probe, region, observations, ok) VALUES (current_date - 1, 1, 'P1a', 'us-east-1', 3, 3)`)
 	x(`INSERT INTO pqr.observation_rollup (day, rows) VALUES (current_date - 1, 3)`)
+	// A recorded month-24 measure.
+	x(`INSERT INTO pqr.measure_value (month, measure, value, as_of, source, query_sha256, computed_by)
+		VALUES ('2028-10-01', 'graded_reviews', 137, '2028-11-01', 'query', repeat('a', 64), 'scheduler')`)
 	// The second signer's qualification.
 	x(`INSERT INTO pqr.signer_qualification (trainee, signer, opened_on, closes_on, opened_by)
 		VALUES ('analyst@rating.example', 'c@rating.example', '2028-07-03', '2028-09-29', 'c')`)
@@ -73,7 +76,7 @@ func (e *env) allowedStage7(pr principal, table string, r row, onList func(strin
 			return r["subject"] == "login.payroll.example" && ((buyer && onList(S1)) || (contact && p.Supplier == S1))
 		}
 		return false
-	case "fp_subject", "ct_log", "ct_found", "ct_compare", "observation_daily", "observation_rollup", "observation_archive_span":
+	case "fp_subject", "ct_log", "ct_found", "ct_compare", "observation_daily", "observation_rollup", "observation_archive_span", "measure_value":
 		return service
 	case "signer_qualification":
 		return service || pr.db == "grader"
@@ -97,6 +100,7 @@ var wantStage7 = map[string]int{
 	"S1-contact/observation_rollup": 0,
 	"service/signer_qualification":  1, "signer/signer_qualification": 1, "A-owner/signer_qualification": 0, "worker-A/signer_qualification": 0,
 	"S1-contact/signer_qualification": 0,
+	"service/measure_value":           1, "A-owner/measure_value": 0, "worker-A/measure_value": 0, "S1-contact/measure_value": 0, "signer/measure_value": -1,
 }
 
 func (e *env) checkWritesStage7(t *testing.T, c *checker) {
@@ -133,6 +137,13 @@ func (e *env) checkWritesStage7(t *testing.T, c *checker) {
 		"the service recorded a failing decision as qualified")
 	c.ok(e.try(t, ownerA, `SELECT * FROM pqr.qualification_pairs((SELECT id FROM pqr.signer_qualification LIMIT 1))`) == "0",
 		"A's owner read qualification pairs")
+
+	// The month-24 measures are recorded by the admin task alone, once.
+	mv := `INSERT INTO pqr.measure_value (month, measure, value, as_of, source, query_sha256, computed_by)
+		VALUES ('2028-09-01', 'graded_reviews', 1, '2028-10-01', 'query', repeat('b', 64), 'x')`
+	c.ok(e.try(t, svc, mv) == "denied", "the service recorded a measure")
+	c.ok(e.try(t, ownerA, mv) == "denied", "A's owner recorded a measure")
+	c.ok(e.try(t, svc, `UPDATE pqr.measure_value SET value = 1`) == "denied", "the service changed a recorded measure")
 
 	// Software channels: a buyer declares for a supplier on its list, as
 	// itself; a supplier for itself; discovery as the service.
