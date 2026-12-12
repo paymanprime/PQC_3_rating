@@ -163,6 +163,8 @@ jobs:
           ./offline FuzzUpload
           ./swsig FuzzParseSignatures
           ./swsig FuzzParseChannel
+          ./ctmatch FuzzParseDataTile
+          ./ctmatch FuzzParseCheckpoint
           LIST
 
       - name: probing.txt expires at least 90 days ahead

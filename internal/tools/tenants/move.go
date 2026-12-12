@@ -493,6 +493,8 @@ func Purge(ctx context.Context, db *sql.DB, tenant string, now time.Time) (int, 
 			`DELETE FROM pqr.release_grant WHERE supplier_id = $1`, `DELETE FROM pqr.handshake_evidence WHERE supplier_id = $1`,
 			`DELETE FROM pqr.offline_batch WHERE supplier_id = $1`,
 			`DELETE FROM pqr.sw_channel WHERE supplier_id = $1`,
+			// Stage 7: CT ingestion's findings follow the supplier's monitoring.
+			`DELETE FROM pqr.ct_found WHERE supplier_id = $1`, `DELETE FROM pqr.ct_compare WHERE supplier_id = $1`,
 			// Stage 6: its licences to platforms end here; platforms are
 			// registered per stack, so it licenses them again where it lives.
 			`DELETE FROM pqr.platform_grant WHERE supplier_id = $1`,

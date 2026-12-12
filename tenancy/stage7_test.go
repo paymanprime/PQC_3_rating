@@ -9,7 +9,7 @@ import (
 	"github.com/paymanprime/rating_pqc/tenancy"
 )
 
-var tablesStage7 = []string{"fp_edge", "fp_subject", "sw_channel"}
+var tablesStage7 = []string{"fp_edge", "fp_subject", "sw_channel", "ct_log", "ct_found", "ct_compare"}
 
 func init() { tables = append(tables, tablesStage7...) }
 
@@ -27,6 +27,10 @@ func seedStage7(t *testing.T, e *env, x func(string, ...any), id func(string) st
 			VALUES ($1, $2, $3, $4, 'test', 'x', 0.9, now())`, f.subject, f.kind, f.cat, f.prov)
 	}
 	x(`INSERT INTO pqr.fp_subject (subject, kind, version) VALUES ('api.payroll.example', 'host', 'v')`)
+	// CT ingestion: a log, a hostname found for S1, a comparison.
+	x(`INSERT INTO pqr.ct_log (name, url, created_by) VALUES ('argon', 'https://ct.example/argon', 't')`)
+	x(`INSERT INTO pqr.ct_found (host, supplier_id, log_id, entry_index, entry_time) SELECT 'new.payroll.example', $1, id, 1, now() FROM pqr.ct_log`, S1)
+	x(`INSERT INTO pqr.ct_compare (day, domain, supplier_id, api_names, found, extra, since) VALUES (current_date, 'payroll.example', $1, 1, 1, 0, now())`, S1)
 	// Software channels: S1's own, A's and B's private ones for S1, S2's own.
 	for _, c := range []struct{ name, sup, ten, src, path string }{
 		{"sw_s1", S1, "", "supplier", "/s1"}, {"sw_s1_A", S1, A, "buyer", "/a"}, {"sw_s1_B", S1, B, "buyer", "/b"}, {"sw_s2", S2, "", "supplier", "/s2"},
@@ -62,7 +66,7 @@ func (e *env) allowedStage7(pr principal, table string, r row, onList func(strin
 			return r["subject"] == "login.payroll.example" && ((buyer && onList(S1)) || (contact && p.Supplier == S1))
 		}
 		return false
-	case "fp_subject":
+	case "fp_subject", "ct_log", "ct_found", "ct_compare":
 		return service
 	case "sw_channel":
 		_, private := r["tenant_id"]
@@ -78,6 +82,8 @@ var wantStage7 = map[string]int{
 	"A-owner/fp_subject": 0, "S1-contact/fp_subject": 0, "service/fp_subject": 1,
 	"A-owner/sw_channel": 3, "A-viewer/sw_channel": 3, "worker-A/sw_channel": 3, "B-owner/sw_channel": 2, "S1-contact/sw_channel": 1,
 	"S2-contact/sw_channel": 1, "service/sw_channel": 4, "signer/sw_channel": -1,
+	"service/ct_log": 1, "service/ct_found": 1, "service/ct_compare": 1, "A-owner/ct_found": 0, "S1-contact/ct_found": 0,
+	"worker-A/ct_log": 0, "signer/ct_found": -1,
 }
 
 func (e *env) checkWritesStage7(t *testing.T, c *checker) {
@@ -92,6 +98,9 @@ func (e *env) checkWritesStage7(t *testing.T, c *checker) {
 	c.ok(e.try(t, s1, `DELETE FROM pqr.fp_edge`) == "0", "S1 deleted its edges")
 	c.ok(e.try(t, svc, ins) == "1", "the service could not write an edge")
 	c.ok(e.try(t, ownerA, `UPDATE pqr.fp_subject SET version = 'x'`) == "0", "A's owner changed a classification")
+	c.ok(e.try(t, s1, `INSERT INTO pqr.ct_found (host, supplier_id, log_id, entry_index, entry_time) VALUES ('x.payroll.example', $1, 1, 2, now())`, S1) == "denied",
+		"S1 recorded a hostname")
+	c.ok(e.try(t, worker, `UPDATE pqr.ct_log SET position = 0`) == "0", "worker-A moved a log's position")
 
 	// Software channels: a buyer declares for a supplier on its list, as
 	// itself; a supplier for itself; discovery as the service.
