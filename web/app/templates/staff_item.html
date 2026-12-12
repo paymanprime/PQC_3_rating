@@ -13,9 +13,9 @@
 {{with $d.Verification}}<h2>Verifier</h2>
 <p>{{$d.Verifier}}{{if $d.Assessor}}, assessed by {{$d.Assessor}}{{end}}: {{.Summary}}</p>
 {{with .Findings}}<ul class="findings">{{range .}}<li><strong>{{.Kind}}</strong>{{if .Endpoint}} {{.Endpoint}}{{end}}: {{.Detail}}</li>{{end}}</ul>{{end}}{{end}}
-{{with $d.Held}}<h2>An analyst's grade, held: it moves a band</h2>
+{{with $d.Held}}<h2>{{if $d.Own}}Your grade, held: it moves a band{{else}}An analyst's grade, held: it moves a band{{end}}</h2>
 <p>{{.By}} graded it rubric {{.Rubric}}, E{{.Grade}}{{if .Passage}}, relying on {{.Passage}}{{end}}: {{.Reason}} ({{date .At}}).</p>
-{{if $d.Analyst}}<p>A signer approves it or returns it to be graded again.</p>{{else}}
+{{if $d.Analyst}}<p>A signer approves it or returns it to be graded again.</p>{{else if $d.Own}}<p>Another signer approves it or returns it: a second signer does not sign their own grades.</p>{{else}}
 <form method="post" action="/staff/items/{{$d.ID}}">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <label>Reason, one line (needed to return it) <input name="reason" maxlength="300"></label>

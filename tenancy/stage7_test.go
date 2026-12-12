@@ -10,7 +10,7 @@ import (
 )
 
 var tablesStage7 = []string{"fp_edge", "fp_subject", "sw_channel", "ct_log", "ct_found", "ct_compare",
-	"observation_daily", "observation_rollup", "observation_archive_span"}
+	"observation_daily", "observation_rollup", "observation_archive_span", "signer_qualification"}
 
 func init() { tables = append(tables, tablesStage7...) }
 
@@ -35,6 +35,9 @@ func seedStage7(t *testing.T, e *env, x func(string, ...any), id func(string) st
 	// Observation rollups (the archive's span is the migration's).
 	x(`INSERT INTO pqr.observation_daily (day, target_id, probe, region, observations, ok) VALUES (current_date - 1, 1, 'P1a', 'us-east-1', 3, 3)`)
 	x(`INSERT INTO pqr.observation_rollup (day, rows) VALUES (current_date - 1, 3)`)
+	// The second signer's qualification.
+	x(`INSERT INTO pqr.signer_qualification (trainee, signer, opened_on, closes_on, opened_by)
+		VALUES ('analyst@rating.example', 'c@rating.example', '2028-07-03', '2028-09-29', 'c')`)
 	// Software channels: S1's own, A's and B's private ones for S1, S2's own.
 	for _, c := range []struct{ name, sup, ten, src, path string }{
 		{"sw_s1", S1, "", "supplier", "/s1"}, {"sw_s1_A", S1, A, "buyer", "/a"}, {"sw_s1_B", S1, B, "buyer", "/b"}, {"sw_s2", S2, "", "supplier", "/s2"},
@@ -72,6 +75,8 @@ func (e *env) allowedStage7(pr principal, table string, r row, onList func(strin
 		return false
 	case "fp_subject", "ct_log", "ct_found", "ct_compare", "observation_daily", "observation_rollup", "observation_archive_span":
 		return service
+	case "signer_qualification":
+		return service || pr.db == "grader"
 	case "sw_channel":
 		_, private := r["tenant_id"]
 		return service || (buyer && (r["tenant_id"] == p.Tenant || (!private && onList(r["supplier_id"])))) ||
@@ -90,6 +95,8 @@ var wantStage7 = map[string]int{
 	"worker-A/ct_log": 0, "signer/ct_found": -1,
 	"service/observation_daily": 1, "service/observation_rollup": 1, "service/observation_archive_span": 1, "A-owner/observation_daily": 0,
 	"S1-contact/observation_rollup": 0,
+	"service/signer_qualification":  1, "signer/signer_qualification": 1, "A-owner/signer_qualification": 0, "worker-A/signer_qualification": 0,
+	"S1-contact/signer_qualification": 0,
 }
 
 func (e *env) checkWritesStage7(t *testing.T, c *checker) {
@@ -110,6 +117,22 @@ func (e *env) checkWritesStage7(t *testing.T, c *checker) {
 	c.ok(e.try(t, svc, `DELETE FROM pqr.observation_rollup`) == "denied", "the service deleted a rollup marker directly")
 	c.ok(e.try(t, ownerA, `SELECT pqr.observation_rollup_day(current_date)`) != "1", "A's owner rolled up a day")
 	c.ok(e.try(t, ownerA, `SELECT pqr.observation_ensure_day(current_date + 30)`) != "1", "A's owner created a partition")
+
+	// The second signer's qualification is the service's to open and decide
+	// (the admin command); the signer reads it; nobody reads the pairs but
+	// the service.
+	signer := principals[9]
+	open := `INSERT INTO pqr.signer_qualification (trainee, signer, opened_on, closes_on, opened_by)
+		VALUES ('b-analyst@rating.example', 'c@rating.example', '2028-07-03', '2028-09-29', 'c')`
+	c.ok(e.try(t, signer, open) == "denied", "the signer opened a qualification")
+	c.ok(e.try(t, ownerA, open) == "denied", "A's owner opened a qualification")
+	c.ok(e.try(t, svc, open) == "1", "the service could not open a qualification")
+	c.ok(e.try(t, signer, `UPDATE pqr.signer_qualification SET state = 'qualified', decision = '{"qualified": true}', decided_at = now(), decided_by = 'x'`) != "1",
+		"the signer qualified a trainee")
+	c.ok(e.try(t, svc, `UPDATE pqr.signer_qualification SET state = 'qualified', decision = '{"qualified": false}', decided_at = now(), decided_by = 'x'`) != "1",
+		"the service recorded a failing decision as qualified")
+	c.ok(e.try(t, ownerA, `SELECT * FROM pqr.qualification_pairs((SELECT id FROM pqr.signer_qualification LIMIT 1))`) == "0",
+		"A's owner read qualification pairs")
 
 	// Software channels: a buyer declares for a supplier on its list, as
 	// itself; a supplier for itself; discovery as the service.

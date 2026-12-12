@@ -1,6 +1,8 @@
 {{template "head" .}}
 {{$d := .Data}}
 <h1>Grading queue</h1>
+{{if $d.Training}}<p class="notice">You are training as second signer: a larger share of your grades is graded again, blind, by the first signer.</p>{{end}}
+{{if $d.Second}}<p class="notice">You are a second signer: you sign others' grades. Your own grades that move a band wait for another signer.</p>{{end}}
 {{if and $d.Contradictions (not $d.Analyst)}}<p class="notice"><a href="/staff/contradictions">{{$d.Contradictions}} contradictions</a> wait for resolution.</p>{{end}}
 <table class="list"><tr><th>Item</th><th>Supplier</th><th>Queued</th><th>Pages</th><th>From</th></tr>
 {{range $d.Rows}}<tr><td><a href="/staff/items/{{.ID}}">{{.Question}}</a></td><td><code>{{.Supplier}}</code></td><td>{{date .Queued}}</td><td>{{.Pages}}</td>

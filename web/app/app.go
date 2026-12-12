@@ -213,6 +213,9 @@ type Call struct {
 	Org     string // tenant or supplier name
 	session []byte // SHA-256 of the session cookie
 	staff   *staffSession
+	// standing is a staff analyst's place in the second-signer scheme
+	// (Stage 7).
+	standing standing
 }
 
 // Tx runs f acting as the call's principal.
@@ -336,6 +339,10 @@ func (s *Server) serve(rt Route, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		c.staff = ss
+		if err := s.loadStanding(c); err != nil {
+			s.fail(c, err)
+			return
+		}
 		if s.v3Only(c, rt) {
 			s.v3Refuse(w, r, c)
 			return

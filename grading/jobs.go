@@ -116,13 +116,18 @@ func (j *Jobs) Review(ctx context.Context, monday time.Time) (*Weekly, error) {
 		pooled := w.Agreement == nil
 		var kr, rlo, rhi, kg, glo, ghi, kj any
 		full := 0
+		dirs := []byte("[]")
 		if !pooled {
 			kr, rlo, rhi, kg, glo, ghi, kj = w.Rubric, w.RubricLo, w.RubricHi, w.Grade, w.GradeLo, w.GradeHi, w.Joint
 			full = len(w.FullLevelApart)
+			// Stage 7: the report covers both directions once a second
+			// signer is qualified.
+			w.Directions = Directions(pairs)
+			dirs, _ = json.Marshal(w.Directions)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO pqr.grading_week (week, pairs, pooled, kappa_rubric, rubric_lo, rubric_hi, kappa_grade, grade_lo,
-				grade_hi, kappa_joint, full_level_apart, alert) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-			monday, w.Pairs, pooled, kr, rlo, rhi, kg, glo, ghi, kj, full, w.Alert); err != nil {
+				grade_hi, kappa_joint, full_level_apart, alert, directions) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+			monday, w.Pairs, pooled, kr, rlo, rhi, kg, glo, ghi, kj, full, w.Alert, dirs); err != nil {
 			return err
 		}
 		if !pooled {
@@ -132,10 +137,14 @@ func (j *Jobs) Review(ctx context.Context, monday time.Time) (*Weekly, error) {
 		}
 		return nil
 	})
-	if err != nil || done {
+	if err != nil {
 		return nil, err
 	}
+	if done {
+		return nil, nil
+	}
 	j.report(ctx, monday, &w)
+	j.progress(ctx)
 	return &w, nil
 }
 
@@ -153,13 +162,19 @@ func (j *Jobs) report(ctx context.Context, monday time.Time, w *Weekly) {
 		j.Metric(ctx, "GradingAlert", alert)
 	}
 	if j.Log != nil {
-		j.Log.Info("double grading: weekly review", "week", monday.Format("2006-01-02"), "pairs", w.Pairs, "alert", w.Alert)
+		j.Log.Info("double grading: weekly review", "week", monday.Format("2006-01-02"), "pairs", w.Pairs, "alert", w.Alert, "directions", len(w.Directions))
 	}
 	if w.Agreement == nil || w.Alert == "" || j.Alert == nil {
 		return
 	}
 	body := fmt.Sprintf("Double grading, the week to %s: %d pairs.\n\nRubric levels: kappa %.3f (95%% interval %.3f to %.3f)\nGrades: kappa %.3f (%.3f to %.3f)\nJoint scale (V3's): %.3f\n\n%s\n",
 		monday.AddDate(0, 0, -1).Format("Mon 2 Jan 2006"), w.Pairs, w.Rubric, w.RubricLo, w.RubricHi, w.Grade, w.GradeLo, w.GradeHi, w.Joint, w.Alert)
+	for _, d := range w.Directions {
+		body += fmt.Sprintf("\n%s graded first, %s second: %d pairs, kappa %.3f on rubric levels and %.3f on grades", d.First, d.Second, d.Pairs, d.Rubric, d.Grade)
+	}
+	if len(w.Directions) > 0 {
+		body += "\n"
+	}
 	for _, p := range w.FullLevelApart {
 		body += fmt.Sprintf("\nA full level apart: pair %s, rubric %g (%s) and %g (%s)", p.ID, p.Rubric1, p.FirstBy, p.Rubric2, p.SecondBy)
 	}
