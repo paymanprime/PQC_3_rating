@@ -81,7 +81,15 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 		f := freshness(m.Fresh["scan"], days(e.ObservedAt, s.AsOf), true)
 		w := float64(float64(omega*att) * f)
 		g := 1.0
-		if e.Edge && e.OriginLeg < E3 {
+		edge := e.Edge
+		if m.AutoEdges && !edge && e.CDN != "" {
+			edge = true
+			if e.OriginLeg < E3 {
+				r.Findings = append(r.Findings, Finding{Code: "CDNEDGE", Ref: e.ID,
+					Detail: "behind " + e.CDN + " as the fourth-party graph sees it; discounted as an edge until the CDN-to-origin leg has evidence of grade E3 or above"})
+			}
+		}
+		if edge && e.OriginLeg < E3 {
 			g = m.GammaEdge
 		}
 		E = append(E, pe{w: w, gk: float64(g * k), a: a})
@@ -102,7 +110,14 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 			if i > 0 && as[i-1].ID == x.ID {
 				return r, fmt.Errorf("duplicate asset %s", x.ID)
 			}
-			if x.Kind != AssetTokenSigning && x.Kind != AssetDNSSEC {
+			if x.Kind == AssetSoftwareSigning && !m.SoftwareSigning {
+				// Scored from method 1.3; earlier methods report and skip it,
+				// so their results on newer snapshots stay bit-identical.
+				r.Findings = append(r.Findings, Finding{Code: "SWSIGUNSCORED", Ref: x.ID,
+					Detail: "software-signing keys are scored from method 1.3; this rating is " + m.Version})
+				continue
+			}
+			if x.Kind != AssetTokenSigning && x.Kind != AssetDNSSEC && x.Kind != AssetSoftwareSigning {
 				return r, fmt.Errorf("asset %s: kind %q", x.ID, x.Kind)
 			}
 			if len(x.Keys) == 0 {
@@ -122,6 +137,21 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 				r.Findings = append(r.Findings, Finding{Code: "DNSSECNEUTRAL", Ref: x.ID,
 					Detail: "signed with an algorithm no worse than an unsigned zone; reported, not scored"})
 				continue
+			}
+			// The same rule for software signing (method 1.3): signing with
+			// today's algorithms must never score below not signing at all.
+			if x.Kind == AssetSoftwareSigning && a > m.DNSSECPenaltyMax && a < m.DNSSECCreditMin {
+				r.Findings = append(r.Findings, Finding{Code: "SWSIGNEUTRAL", Ref: x.ID,
+					Detail: "signed with an algorithm no worse than unsigned software; reported, not scored"})
+				continue
+			}
+			if x.Kind == AssetSoftwareSigning {
+				if a <= m.DNSSECPenaltyMax {
+					r.Findings = append(r.Findings, Finding{Code: "SWSIGWEAK", Ref: x.ID,
+						Detail: "signed with an algorithm already disallowed (DSA, RSA below 2,048 bits, or SHA-1); signing with a current or post-quantum algorithm lifts it"})
+				} else {
+					r.Findings = append(r.Findings, Finding{Code: "SWSIGPQ", Ref: x.ID, Detail: "signed with a post-quantum algorithm"})
+				}
 			}
 			omega := x.Omega
 			if m.DiscoveredOmega > 0 && !x.Declared && omega > m.DiscoveredOmega {

@@ -55,13 +55,44 @@ func PlanTarget(id int64, protocol string, day time.Time) []sched.Job {
 		return sched.Plan(sched.Endpoint{ID: sid, Kind: sched.SSH}, day)
 	case probemsg.ProtoSMTP:
 		return sched.Plan(sched.Endpoint{ID: sid, Kind: sched.Mail}, day)
-	case probemsg.ProtoDNSSEC, probemsg.ProtoOIDC, probemsg.ProtoSAML:
+	case probemsg.ProtoSW:
+		// Stage 7: a software channel weekly, on a hashed day, from a
+		// rotating region (about 1,100 reads a day at 7,600 channels).
+		d := day.UTC().Truncate(24 * time.Hour)
+		y, w := d.ISOWeek()
+		h := hash(sid, "sw", fmt.Sprintf("%d-W%02d", y, w))
+		if int(h%7) != (int(d.Weekday())+6)%7 {
+			return nil
+		}
+		return []sched.Job{{Endpoint: sid, Probe: probemsg.ProbeSW, Region: sched.Regions[(h>>8)%uint64(len(sched.Regions))],
+			At: d.Add(time.Duration((h>>16)%86000) * time.Second), Conns: 0}}
+	case probemsg.ProtoDNSSEC, probemsg.ProtoOIDC, probemsg.ProtoSAML, probemsg.ProtoFP:
 		d := day.UTC().Truncate(24 * time.Hour)
 		h := hash(sid, protocol, d.Format("2006-01-02"))
-		return []sched.Job{{Endpoint: sid, Probe: classProbe[protocol], Region: sched.Regions[h%uint64(len(sched.Regions))],
+		probe := classProbe[protocol]
+		if protocol == probemsg.ProtoFP {
+			probe = probemsg.ProbeFP
+		}
+		return []sched.Job{{Endpoint: sid, Probe: probe, Region: sched.Regions[h%uint64(len(sched.Regions))],
 			At: d.Add(time.Duration(h%86000) * time.Second), Conns: 0}}
 	}
 	return nil
+}
+
+// PlanFPZone is a supplier zone's weekly name-server and mail-exchanger
+// lookup for the fourth-party graph (Stage 7 plan, "Signals and rules"): on
+// one hashed day of each ISO week, from a rotating region, at a hashed time.
+// It goes to our resolver and makes no connection to the supplier.
+func PlanFPZone(id int64, day time.Time) []sched.Job {
+	d := day.UTC().Truncate(24 * time.Hour)
+	y, w := d.ISOWeek()
+	sid := fmt.Sprint(id)
+	h := hash(sid, "fp-zone", fmt.Sprintf("%d-W%02d", y, w))
+	if int(h%7) != (int(d.Weekday())+6)%7 {
+		return nil
+	}
+	return []sched.Job{{Endpoint: sid, Probe: probemsg.ProbeFP, Arg: probemsg.ArgZone, Region: sched.Regions[(h>>8)%uint64(len(sched.Regions))],
+		At: d.Add(time.Duration((h>>16)%86000) * time.Second), Conns: 0}}
 }
 
 // PlanMTC is a browser-facing TLS target's weekly Merkle Tree Certificate
@@ -119,6 +150,9 @@ func (p *Planner) PlanDay(ctx context.Context, day time.Time) (int, error) {
 		if _, err := tx.ExecContext(ctx, `SELECT pqr.monitor_sync()`); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, `SELECT pqr.monitor_sync_channels()`); err != nil {
+			return err
+		}
 		// Wanted at the sync just run, or within two days (a target briefly
 		// unwanted, say while an endpoint is re-declared, keeps its plan).
 		win := p.DeferWindow
@@ -126,7 +160,8 @@ func (p *Planner) PlanDay(ctx context.Context, day time.Time) (int, error) {
 			win = 36 * time.Hour
 		}
 		rs, err := tx.QueryContext(ctx, `SELECT t.id, t.protocol, t.protocol = 'tls' AND EXISTS (SELECT 1 FROM pqr.endpoint e
-			WHERE e.host = t.host AND e.port = t.port AND e.protocol = 'tls' AND e.browser_facing AND e.removed_at IS NULL)
+			WHERE e.host = t.host AND e.port = t.port AND e.protocol = 'tls' AND e.browser_facing AND e.removed_at IS NULL),
+			t.protocol = 'fp' AND EXISTS (SELECT 1 FROM pqr.supplier s WHERE s.domain = t.host)
 			FROM pqr.target t WHERE t.last_wanted > now() - interval '2 days'
 			  AND ($1 = '' OR NOT pqr.obs_probed_by($1, t.host, t.port, t.protocol, t.path, t.entity, $2))
 			ORDER BY t.id`, p.DeferTo, p.at().Add(-win))
@@ -140,11 +175,12 @@ func (p *Planner) PlanDay(ctx context.Context, day time.Time) (int, error) {
 			id      int64
 			proto   string
 			browser bool
+			zone    bool
 		}
 		var targets []tp
 		for rs.Next() {
 			var x tp
-			if err := rs.Scan(&x.id, &x.proto, &x.browser); err != nil {
+			if err := rs.Scan(&x.id, &x.proto, &x.browser, &x.zone); err != nil {
 				rs.Close()
 				return err
 			}
@@ -155,6 +191,9 @@ func (p *Planner) PlanDay(ctx context.Context, day time.Time) (int, error) {
 			plan := PlanTarget(t.id, t.proto, day)
 			if p.MTC && t.browser {
 				plan = append(plan, PlanMTC(t.id, day)...)
+			}
+			if t.zone {
+				plan = append(plan, PlanFPZone(t.id, day)...)
 			}
 			for _, j := range plan {
 				tids, probes, regions, args, ats, conns = append(tids, t.id), append(probes, j.Probe), append(regions, j.Region),

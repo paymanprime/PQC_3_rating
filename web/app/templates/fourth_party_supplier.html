@@ -1,0 +1,12 @@
+{{template "head" .}}
+{{$d := .Data}}
+<p><a href="/app/fourth-parties">Fourth parties</a> · <a href="/app/suppliers/{{$d.ID}}">{{$d.Name}}</a></p>
+<h1>{{$d.Name}}: providers we see</h1>
+<p>Inferred from public observation, not from contracts. Edges below {{pct $d.Min}} confidence are shown but not counted in the views; a flagged edge had a rival provider in its category, and both are kept.</p>
+{{if $d.Edges}}<table class="list">
+<tr><th>Category</th><th>Provider</th><th>Seen on</th><th>Signal</th><th>Evidence</th><th>Confidence</th><th>Latest signal</th></tr>
+{{range $d.Edges}}<tr><td>{{index $d.Names .Category}}</td><td>{{with index $d.Facts .Provider}}{{.Name}}{{else}}{{.Provider}}{{end}}</td><td><code>{{.Host}}</code> ({{.Kind}})</td>
+<td>{{.Signal}}{{if .Conflict}} <strong>conflicting</strong>{{end}}</td><td><code>{{.Evidence}}</code></td><td>{{f2 .Confidence}}</td><td>{{date .ObservedAt}}</td></tr>{{end}}
+</table>
+{{else}}<p>No edges yet.</p>{{end}}
+{{template "foot" .}}

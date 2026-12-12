@@ -118,6 +118,33 @@ func DSN(ctx context.Context, c *awsapi.Client) (string, error) {
 	return dsnFor(cred.Username, cred.Password), nil
 }
 
+// ReplicaDSN is the read replica's connection (Stage 7), as the same user
+// as the primary's: PQR_REPLICA_DATABASE_URL as given, or the primary's
+// connection with PQR_DB_REPLICA_HOST for its host. Empty when neither is
+// set.
+func ReplicaDSN(ctx context.Context, c *awsapi.Client) (string, error) {
+	if u := Get("PQR_REPLICA_DATABASE_URL"); u != "" {
+		return u, nil
+	}
+	h := Get("PQR_DB_REPLICA_HOST")
+	if h == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(h, ":/@?# ") {
+		return "", errors.New("PQR_DB_REPLICA_HOST is a host name, without a port")
+	}
+	dsn, err := DSN(ctx, c)
+	if err != nil {
+		return "", err
+	}
+	u, err := url.Parse(dsn)
+	if err != nil || u.Host == "" {
+		return "", errors.New("PQR_DB_REPLICA_HOST needs the primary's connection as a URL")
+	}
+	u.Host = h + ":5432"
+	return u.String(), nil
+}
+
 func dsnFor(user, password string) string {
 	q := url.Values{"sslmode": {"verify-full"}}
 	if root := Get("PQR_DB_SSLROOTCERT"); root != "" {
@@ -445,6 +472,11 @@ func Load(ctx context.Context, log *slog.Logger) (*App, error) {
 		d.Metrics = func(ctx context.Context, name string, v float64) {
 			if err := c.PutMetrics(ctx, ns, []awsapi.Metric{{Name: name, Value: v}}); err != nil {
 				log.Warn("metric", "name", name, "err", err)
+			}
+		}
+		d.RegionMetrics = func(ctx context.Context, name, region string, v float64) {
+			if err := c.PutMetrics(ctx, ns, []awsapi.Metric{{Name: name, Value: v, Dimensions: map[string]string{"Region": region}}}); err != nil {
+				log.Warn("metric", "name", name, "region", region, "err", err)
 			}
 		}
 	}

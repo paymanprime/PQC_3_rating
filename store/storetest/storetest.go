@@ -27,6 +27,31 @@ var dbnameRE = regexp.MustCompile(`dbname=\S+`)
 // New creates a database for this test, migrates it, and drops it afterwards.
 func New(t testing.TB) *sql.DB {
 	t.Helper()
+	db := NewEmpty(t)
+	ctx := context.Background()
+	if _, err := store.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	// Observations are partitioned by day, seven days ahead (Stage 7).
+	// Tests whose clocks run years ahead write observations far beyond
+	// that, so a test database also has one partition for everything after
+	// the days the migration created. Production has none: a row for a day
+	// without its partition fails there. The partition tests drop it.
+	if _, err := db.ExecContext(ctx, `DO $$ DECLARE b date; BEGIN
+		SELECT max(to_date(substring(c.relname from 13), 'YYYYMMDD')) + 1 INTO b FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+		 WHERE i.inhparent = 'pqr.observation'::regclass AND c.relname ~ '^observation_[0-9]{8}$';
+		EXECUTE format('CREATE TABLE pqr.observation_test_future PARTITION OF pqr.observation FOR VALUES FROM (%L) TO (MAXVALUE)', b::timestamp AT TIME ZONE 'UTC');
+		ALTER TABLE pqr.observation_test_future ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+		END $$`); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+// NewEmpty creates a database for this test, unmigrated, and drops it
+// afterwards: for tests of a migration itself.
+func NewEmpty(t testing.TB) *sql.DB {
+	t.Helper()
 	base := os.Getenv("PQR_TEST_DATABASE_URL")
 	if base == "" {
 		if os.Getenv("PQR_REQUIRE_DATABASE") != "" {
@@ -51,9 +76,6 @@ func New(t testing.TB) *sql.DB {
 	}
 	db, err := store.Open(ctx, dsn)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

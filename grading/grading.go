@@ -133,8 +133,9 @@ func kappa(a, b []int, k int) (float64, error) {
 // none).
 type Weekly struct {
 	*Agreement
-	Pairs int
-	Alert string
+	Pairs      int
+	Alert      string
+	Directions []Direction // by who graded first and who second (Stage 7)
 }
 
 // Review applies the rule (plan, "Alerts"): fewer than 30 pairs are pooled

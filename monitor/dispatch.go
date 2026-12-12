@@ -148,7 +148,7 @@ func (d *Dispatcher) dispatch(ctx context.Context, js []due, cache map[string][]
 		ids[i] = j.id
 	}
 	m := &probemsg.MonTarget{TargetID: first.target, Protocol: first.protocol, Host: first.host, Path: first.path, Entity: first.entity}
-	if first.protocol != probemsg.ProtoDNSSEC {
+	if first.protocol != probemsg.ProtoDNSSEC && first.protocol != probemsg.ProtoFP {
 		m.Port = first.port
 	}
 	var addr netip.Addr
@@ -251,12 +251,12 @@ func needsAddr(protocol string) bool {
 
 // buckets: the virtual host, the address and, for a CDN's address, the CDN
 // bucket. An identity provider's fetches count against its virtual host by
-// name; a DNSSEC lookup goes to our own resolver and takes none.
+// name; a DNSSEC or fourth-party lookup goes to our own resolver and takes none.
 func buckets(m *probemsg.MonTarget, addr netip.Addr) []Bucket {
 	switch {
-	case m.Protocol == probemsg.ProtoDNSSEC:
+	case m.Protocol == probemsg.ProtoDNSSEC, m.Protocol == probemsg.ProtoFP:
 		return nil
-	case m.Protocol == probemsg.ProtoOIDC, m.Protocol == probemsg.ProtoSAML:
+	case m.Protocol == probemsg.ProtoOIDC, m.Protocol == probemsg.ProtoSAML, m.Protocol == probemsg.ProtoSW:
 		return []Bucket{VHost("name", m.Port, m.Host)}
 	}
 	bs := []Bucket{VHost(addr.String(), m.Port, m.Host), Addr(addr.String())}

@@ -28,6 +28,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/paymanprime/rating_pqc/ctingest"
 	"github.com/paymanprime/rating_pqc/discovery"
 	"github.com/paymanprime/rating_pqc/evidence"
 	"github.com/paymanprime/rating_pqc/freecheck"
@@ -89,6 +90,7 @@ func run(log *slog.Logger) error {
 	more := stage4(app, q, ev.Mail, log)
 	more = append(more, stage5(app, q, ev.Mail, log)...)
 	more = append(more, stage6(app, q, log)...)
+	more = append(more, stage7(app, q, log)...)
 
 	go schedule(ctx, d, ev, mon, rt, log, more...)
 	go consumeEvents(ctx, app, mon, log)
@@ -231,7 +233,10 @@ func (x discoverer) Discover(ctx context.Context, l discovery.Line, mode string)
 			set = s
 		}
 	}
-	dis := &discovery.Discoverer{CT: x.d.CT, DNS: x.d.DNS, CDN: set, Guard: x.d.Guard, Now: time.Now}
+	// Stage 7: a monitored supplier's discovery takes certificate search from
+	// ct_source (the API until the decision; ingestion's findings beside it,
+	// or instead). The free check keeps the API.
+	dis := &discovery.Discoverer{CT: &ctingest.Source{DB: x.d.DB, API: x.d.CT}, DNS: x.d.DNS, CDN: set, Guard: x.d.Guard, Now: time.Now}
 	return dis.Discover(ctx, l, mode)
 }
 
@@ -274,5 +279,6 @@ func monitoring(app *appenv.App, log *slog.Logger) *monitor.Deps {
 	if d.Metrics != nil {
 		m.Metric = d.Metrics
 	}
+	m.RegionMetric = d.RegionMetrics
 	return m
 }

@@ -72,8 +72,9 @@ func run(cmd, source, dir, sha string) error {
 		"chrome_root_store": refdata.ChromeRootStore{},
 		"ccadb":             refdata.CCADB{Store: store},
 		"cdn_ranges":        refdata.CDNRanges{},
+		"provider_ranges":   refdata.ProviderRanges{},
 	}
-	order := []string{"chrome_root_store", "ccadb", "cdn_ranges"} // CCADB reads the root store copy in force
+	order := []string{"chrome_root_store", "ccadb", "cdn_ranges", "provider_ranges"} // CCADB reads the root store copy in force
 	switch cmd {
 	case "run":
 		r := &refdata.Runner{Store: store, Fetch: refdata.HTTPFetcher{UserAgent: ua}, Metrics: metrics, Log: log}

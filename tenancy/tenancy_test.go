@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -165,6 +166,7 @@ func setup(t *testing.T) *env {
 	seedStage4(t, e, x, id)
 	seedStage5(t, e, x, id)
 	seedStage6(t, e, x, id)
+	seedStage7(t, e, x, id)
 	return e
 }
 
@@ -372,18 +374,24 @@ func (e *env) loadMirror(t *testing.T) {
 func TestEveryTableIsForcedAndListed(t *testing.T) {
 	e := setup(t)
 	rs, err := e.su.Query(`SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c
-		JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'pqr' AND c.relkind = 'r' ORDER BY 1`)
+		JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'pqr' AND c.relkind IN ('r', 'p') ORDER BY 1`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rs.Close()
 	var got []string
+	// Stage 7: observations' day partitions are forced too, but the suite
+	// reads them through their parent (pqr.observation).
+	partition := regexp.MustCompile(`^observation_([0-9]{8}|archive|test_future)$`)
 	for rs.Next() {
 		var name string
 		var rls, force bool
 		rs.Scan(&name, &rls, &force) //nolint:errcheck
 		if !rls || !force {
 			t.Errorf("pqr.%s: row security enabled %v, forced %v", name, rls, force)
+		}
+		if partition.MatchString(name) {
+			continue
 		}
 		got = append(got, name)
 	}
@@ -458,6 +466,9 @@ func (e *env) checkReads(t *testing.T) *checker {
 		want[k] = v
 	}
 	for k, v := range wantStage6 {
+		want[k] = v
+	}
+	for k, v := range wantStage7 {
 		want[k] = v
 	}
 	for k, v := range want {
@@ -615,6 +626,7 @@ func (e *env) checkWrites(t *testing.T) *checker {
 	e.checkWritesStage4(t, c)
 	e.checkWritesStage5(t, c)
 	e.checkWritesStage6(t, c)
+	e.checkWritesStage7(t, c)
 	return c
 }
 
@@ -876,15 +888,23 @@ func TestServiceFunctions(t *testing.T) {
 		}
 		// Six live endpoints (A excluded www.payroll.example, but B monitors S1
 		// too), from migration 0005 the three suppliers' zones for DNSSEC, and
-		// from 0008 the four identity providers (Stage 5).
-		if n != 13 {
-			t.Errorf("monitor_sync wants %d targets, want 13", n)
+		// from 0008 the four identity providers (Stage 5), and from 0017 a DNS
+		// target for each of the six hosts and the three zones (Stage 7).
+		if n != 22 {
+			t.Errorf("monitor_sync wants %d targets, want 22", n)
 		}
-		if err := tx.QueryRow(`SELECT count(*) FROM pqr.target_tenants((SELECT id FROM pqr.target WHERE host = 'api.payroll.example'))`).Scan(&n); err != nil {
+		if err := tx.QueryRow(`SELECT count(*) FROM pqr.target_tenants((SELECT id FROM pqr.target WHERE host = 'api.payroll.example' AND protocol = 'tls'))`).Scan(&n); err != nil {
 			return err
 		}
 		if n != 2 {
 			t.Errorf("api.payroll.example touches %d tenant-supplier pairs, want 2", n)
+		}
+		// Its DNS target touches the same pairs; S1's zone's, every tenant with S1.
+		if err := tx.QueryRow(`SELECT count(*) FROM pqr.target_tenants((SELECT id FROM pqr.target WHERE host = 'api.payroll.example' AND protocol = 'fp'))`).Scan(&n); err != nil {
+			return err
+		}
+		if n != 2 {
+			t.Errorf("api.payroll.example's DNS target touches %d tenant-supplier pairs, want 2", n)
 		}
 		var w float64
 		if err := tx.QueryRow(`SELECT wait_s FROM pqr.take(ARRAY['vhost:a', 'addr:b'], ARRAY[1, 10]::float8[], ARRAY[1, 10]::float8[])`).Scan(&w); err != nil {

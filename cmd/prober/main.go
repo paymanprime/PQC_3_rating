@@ -16,7 +16,7 @@
 //	PQR_DENYLIST_KEY_ID        KMS key (ARN or alias ARN) whose public half verifies the list
 //	PQR_DENYLIST_PUBKEY        or: a PEM file with that public key
 //	PQR_SOURCE_ADDR            this host's Elastic IP (default: the instance's public IPv4 from IMDSv2)
-//	PQR_PROBE_HOST             this host's name (default: the hostname)
+//	PQR_PROBE_HOST             this host's name (default: its address's forward-confirmed PTR under PQR_SCANNER_ZONE, else the hostname)
 //	PQR_REFUSE_PREFIXES        extra prefixes never to connect to: our VPC ranges
 //	PQR_HEALTH_ADDR            health listener (default 127.0.0.1:9100)
 package main
@@ -212,9 +212,17 @@ func newProbeHost(ctx context.Context, log *slog.Logger) (*probeHost, error) {
 		}
 	}
 	go dl.Run(ctx, fetch, 5*time.Minute, func(s denylist.Status) { log.Warn("deny list stale: probing stopped", "status", s) })
+	// The host's name for EHLO and the fetcher: its address's forward-
+	// confirmed PTR under the scanner zone, unless set. With host networking
+	// the system hostname is the instance's internal name, which no mail
+	// server can confirm.
 	name := env("PQR_PROBE_HOST")
 	if name == "" {
+		name = prober.HostName(ctx, source, env("PQR_SCANNER_ZONE"), net.DefaultResolver.LookupAddr, net.DefaultResolver.LookupNetIP)
+	}
+	if name == "" {
 		name, _ = os.Hostname()
+		log.Warn("probe host name: no forward-confirmed PTR under the scanner zone; using the system hostname", "name", name, "addr", source)
 	}
 	return &probeHost{c: c, source: source, dl: dl, g: vpcGuard{dl, extra}, lim: ratelimit.New(ratelimit.Default), name: name}, nil
 }
@@ -246,7 +254,7 @@ func run(log *slog.Logger) error {
 		// the SSH version string names the scanner zone; DNSKEY asks the VPC's
 		// resolver, which validates DNSSEC (infra/modules/probe_region).
 		Monitor: prober.Monitor{Resolver: envOr("PQR_DNSSEC_RESOLVER", "169.254.169.253:53"), Helo: host,
-			SSHVersion: sshprobe.VersionFor(envOr("PQR_SCANNER_ZONE", host)), MTC: mtcCfg},
+			SSHVersion: sshprobe.VersionFor(envOr("PQR_SCANNER_ZONE", host)), UserAgent: prober.UserAgentFor(envOr("PQR_SCANNER_ZONE", host)), MTC: mtcCfg},
 		Fetcher: &aia.Fetcher{
 			Resolve: func(ctx context.Context, h string) ([]netip.Addr, error) {
 				return net.DefaultResolver.LookupNetIP(ctx, "ip", h)

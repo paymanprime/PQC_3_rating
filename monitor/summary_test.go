@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"fmt"
+	"github.com/paymanprime/rating_pqc/fourthparty"
 	"math/big"
 	"strings"
 	"sync"
@@ -47,7 +48,7 @@ func chain(t *testing.T, leafCurve elliptic.Curve) ([]string, map[string][]byte)
 func makeChain(t *testing.T, leafCurve elliptic.Curve) ([]string, map[string][]byte) {
 	t.Helper()
 	caKey, _ := rsa.GenerateKey(rand.Reader, 3072)
-	ca := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "CA"}, IsCA: true, BasicConstraintsValid: true,
+	ca := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "CA", Organization: []string{"Test Trust Services"}}, IsCA: true, BasicConstraintsValid: true,
 		KeyUsage: x509.KeyUsageCertSign, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
 	caDER, _ := x509.CreateCertificate(rand.Reader, ca, ca, &caKey.PublicKey, caKey)
 	caCert, _ := x509.ParseCertificate(caDER)
@@ -96,6 +97,23 @@ func TestSummarizeTLS(t *testing.T) {
 }
 
 func withProbe(o probemsg.MonObs, p string) probemsg.MonObs { o.Probe = p; return o }
+
+// Stage 7: the leaf's issuer organisation is kept for the fourth-party
+// graph; the fourth-party DNS is kept as facts and sets no class.
+func TestSummarizeFourthParty(t *testing.T) {
+	hs, certs := chain(t, elliptic.P256())
+	if o := Summarize(tlsObs(tls.X25519MLKEM768, hs, tlsprobe.OK), certs); o.Facts["issuer_org"] != "Test Trust Services" {
+		t.Errorf("issuer: %v", o.Facts)
+	}
+	fp := &fourthparty.DNSResult{Host: "a.example", Chain: []string{"a.example.edgekey.net"}, Zone: true, NS: []string{"ns1.example.net"}}
+	o := Summarize(probemsg.MonObs{Probe: probemsg.ProbeFP, Outcome: probemsg.OutcomeOK, FP: fp}, nil)
+	if o.Class != "" || o.Facts["fp"] != fp || !strings.Contains(o.Summary, "1 CNAME hops") || !strings.Contains(o.Summary, "1 name servers") {
+		t.Errorf("%+v", o)
+	}
+	if o := Summarize(probemsg.MonObs{Probe: probemsg.ProbeFP, Outcome: probemsg.OutcomeProtocol}, nil); o.Class != "" || o.Facts != nil {
+		t.Errorf("failed lookup: %+v", o)
+	}
+}
 
 func TestSummarizeOthers(t *testing.T) {
 	s := Summarize(probemsg.MonObs{Probe: probemsg.ProbeSSH, Outcome: "ok", SSH: &sshprobe.Result{

@@ -67,7 +67,7 @@ func Find(ctx context.Context, c *http.Client, page string) (*Result, error) {
 		if err != nil {
 			return r, err
 		}
-		req.Header.Set("User-Agent", "pqr-probe/0.5 (+https://pqr.example/probing.txt)")
+		req.Header.Set("User-Agent", "pqr-probe/1")
 		req.Header.Set("Accept", "text/html")
 		resp, err := c.Do(req)
 		if err != nil {

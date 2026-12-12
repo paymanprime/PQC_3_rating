@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/paymanprime/rating_pqc/fourthparty"
 	"github.com/paymanprime/rating_pqc/probe/codecprobe"
 	"github.com/paymanprime/rating_pqc/probe/dnskey"
 	"github.com/paymanprime/rating_pqc/probe/idpfind"
@@ -15,6 +16,7 @@ import (
 	"github.com/paymanprime/rating_pqc/probe/oidcprobe"
 	"github.com/paymanprime/rating_pqc/probe/samlmeta"
 	"github.com/paymanprime/rating_pqc/probe/sshprobe"
+	"github.com/paymanprime/rating_pqc/swsig"
 )
 
 // Version 3 (Stage 3) adds monitoring: a group of kind "monitor" names one
@@ -33,7 +35,9 @@ const (
 	ProtoSMTP   = "smtp"
 	ProtoDNSSEC = "dnssec"
 	ProtoOIDC   = "oidc"
-	ProtoSAML   = "saml" // Stage 5: a SAML identity provider's metadata
+	ProtoSAML   = "saml"  // Stage 5: a SAML identity provider's metadata
+	ProtoFP     = "fp"    // Stage 7: a host's or zone's DNS, for the fourth-party graph
+	ProtoSW     = "swsig" // Stage 7: a software channel's signatures (entity: the channel's kind)
 )
 
 // Monitoring probes beyond the TLS and codec ones.
@@ -44,7 +48,12 @@ const (
 	ProbeOIDC   = "OIDC"
 	ProbeSAML   = "SAML" // Stage 5: SAML metadata's signing keys
 	ProbeMTC    = "MTC"  // Stage 5: Merkle Tree Certificate detection, weekly on browser-facing TLS
+	ProbeFP     = "FP"   // Stage 7: CNAME chain and addresses daily; with ArgZone, NS and MX weekly
+	ProbeSW     = "SW"   // Stage 7: which algorithms sign a software channel, weekly
 )
+
+// ArgZone asks FP for a zone's name servers and mail exchangers as well.
+const ArgZone = "zone"
 
 // ArgRecord asks P1a to keep its handshake record (Stage 4: a dispute's
 // re-measurement hands the supplier its own server's signature).
@@ -98,6 +107,8 @@ type MonObs struct {
 	IDP    *idpfind.Result           `json:"idp,omitempty"`  // OIDC with no discovery at the host: where its sign-in page leads (Stage 5)
 	SAML   *samlmeta.Result          `json:"saml,omitempty"` // Stage 5
 	MTC    *mtc.Result               `json:"mtc,omitempty"`  // Stage 5
+	FP     *fourthparty.DNSResult    `json:"fp,omitempty"`   // Stage 7
+	SW     *swsig.Result             `json:"sw,omitempty"`   // Stage 7
 }
 
 // MailInfo is what the SMTP conversation showed before TLS.
@@ -126,6 +137,8 @@ var monProbes = map[string][]string{
 	ProtoDNSSEC: {ProbeDNSKEY},
 	ProtoOIDC:   {ProbeOIDC},
 	ProtoSAML:   {ProbeSAML},
+	ProtoFP:     {ProbeFP},
+	ProtoSW:     {ProbeSW},
 }
 
 var pathRE = regexp.MustCompile(`^/[!-~]{0,511}$`)
@@ -160,13 +173,13 @@ func (g Group) validateMonitor() error {
 		if m.Port != 25 {
 			return fmt.Errorf("probemsg: mail on port %d", m.Port)
 		}
-	case ProtoOIDC, ProtoSAML:
+	case ProtoOIDC, ProtoSAML, ProtoSW:
 		if m.Port != 443 {
-			return fmt.Errorf("probemsg: identity provider on port %d", m.Port)
+			return fmt.Errorf("probemsg: %s target on port %d", m.Protocol, m.Port)
 		}
-	case ProtoDNSSEC:
+	case ProtoDNSSEC, ProtoFP:
 		if m.Port != 0 || m.Addr != "" {
-			return errors.New("probemsg: a DNSSEC target has no address")
+			return errors.New("probemsg: a DNS target has no address")
 		}
 	default:
 		return fmt.Errorf("probemsg: protocol %q", m.Protocol)
@@ -182,13 +195,18 @@ func (g Group) validateMonitor() error {
 			return fmt.Errorf("probemsg: domain %q", d)
 		}
 	}
-	if m.Path != "" && (!pathRE.MatchString(m.Path) || (m.Protocol != ProtoOIDC && m.Protocol != ProtoSAML)) {
+	if m.Path != "" && (!pathRE.MatchString(m.Path) || (m.Protocol != ProtoOIDC && m.Protocol != ProtoSAML && m.Protocol != ProtoSW)) {
 		return fmt.Errorf("probemsg: path %q for %s", m.Path, m.Protocol)
+	}
+	if m.Protocol == ProtoSW {
+		if _, err := swsig.ParseTarget(m.Entity, m.Host, m.Path); err != nil {
+			return fmt.Errorf("probemsg: software channel: %w", err)
+		}
 	}
 	if m.Protocol == ProtoSAML && m.Path == "" {
 		return errors.New("probemsg: a SAML target names its metadata's path")
 	}
-	if m.Entity != "" && (m.Protocol != ProtoSAML || len(m.Entity) > 1024 || strings.ContainsFunc(m.Entity, func(r rune) bool { return r < 0x20 || r == 0x7f })) {
+	if m.Entity != "" && m.Protocol != ProtoSW && (m.Protocol != ProtoSAML || len(m.Entity) > 1024 || strings.ContainsFunc(m.Entity, func(r rune) bool { return r < 0x20 || r == 0x7f })) {
 		return fmt.Errorf("probemsg: entity for %s", m.Protocol)
 	}
 	for _, j := range m.Jobs {
@@ -202,6 +220,9 @@ func (g Group) validateMonitor() error {
 		}
 		if j.Arg == ArgRecord && j.Probe != "P1a" {
 			return fmt.Errorf("probemsg: only P1a records its handshake, not %q", j.Probe)
+		}
+		if j.Probe == ProbeFP && j.Arg != "" && j.Arg != ArgZone {
+			return fmt.Errorf("probemsg: FP argument %q", j.Arg)
 		}
 	}
 	return nil

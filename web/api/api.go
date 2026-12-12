@@ -48,6 +48,9 @@ type Server struct {
 	Region region.Config
 	Now    func() time.Time
 	Log    *slog.Logger
+	// ServedSpec is the specification as served: Spec with this stack's
+	// base URL (internal/specbase); nil serves Spec.
+	ServedSpec []byte
 }
 
 // Bucket is a token bucket: Rate tokens a second, at most Burst.
@@ -325,7 +328,11 @@ func (s *Server) spec(c *Call) error {
 	c.W.Header().Set("Content-Type", "application/json")
 	c.W.Header().Set("Cache-Control", "public, max-age=3600")
 	c.W.Header().Set("Access-Control-Allow-Origin", "*")
-	_, err := c.W.Write(Spec)
+	spec := s.ServedSpec
+	if spec == nil {
+		spec = Spec
+	}
+	_, err := c.W.Write(spec)
 	return err
 }
 

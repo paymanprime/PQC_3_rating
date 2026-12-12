@@ -513,7 +513,7 @@ func (s *Server) staffQueue(c *Call) error {
 		return err
 	}
 	return c.staffRender("staff_queue", "Grading queue", map[string]any{"Rows": rows, "Sample": sample, "Contradictions": open, "Held": held,
-		"Analyst": s.Analysts[c.staff.Email]})
+		"Analyst": c.analyst(), "Second": c.second(), "Me": c.staff.Email, "Training": c.standing.State == "open"})
 }
 
 type gradeItem struct {
@@ -542,6 +542,11 @@ type gradeItem struct {
 	// whether the caller is an analyst.
 	Held    *heldGrade
 	Analyst bool
+	// Stage 7: who graded it, whether the caller is a second signer, and
+	// whether the held grade is the caller's own.
+	GradedBy string
+	Second   bool
+	Own      bool
 }
 
 type heldGrade struct {
@@ -587,12 +592,12 @@ func (s *Server) loadGradeItem(c *Call, id string) (*gradeItem, error) {
 		a.dated_at, a.signed_by, a.prefill_confirmed, q.artefact_id::text, coalesce(f.filename, ''), coalesce(f.pages, 0),
 		q.source, coalesce(q.verifier, ''), coalesce(q.assessor, ''), q.grade, q.rubric::float8, q.review_sample, q.reviewed_at IS NOT NULL,
 		v.summary, v.passed, v.findings, q.held_rubric::float8, q.held_grade, coalesce(q.held_passage, ''), coalesce(q.held_reason, ''),
-		coalesce(q.held_by, ''), q.held_at
+		coalesce(q.held_by, ''), q.held_at, coalesce(q.graded_by, '')
 		FROM pqr.grade_queue q JOIN pqr.answer a ON a.id = q.answer_id LEFT JOIN pqr.artefact f ON f.id = q.artefact_id AND f.state = 'converted'
 		LEFT JOIN pqr.verification v ON v.id = q.verification_id
 		WHERE q.id = $1`, id).Scan(&qid, &g.Supplier, &g.State, &g.Body, &g.NA, &g.NAReason, &g.NoAction, &g.Dated, &g.SignedBy, &g.Confirmed, &art, &g.Filename, &pages,
 		&g.Source, &g.Verifier, &g.Assessor, &g.Proposed, &g.ProposedRubric, &g.Sample, &g.Reviewed, &vsum, &vpassed, &vfind,
-		&hRubric, &hGrade, &hPassage, &hReason, &hBy, &hAt)
+		&hRubric, &hGrade, &hPassage, &hReason, &hBy, &hAt, &g.GradedBy)
 	if err != nil {
 		return nil, err
 	}
@@ -600,7 +605,8 @@ func (s *Server) loadGradeItem(c *Call, id string) (*gradeItem, error) {
 		g.Held = &heldGrade{Rubric: strconv.FormatFloat(hRubric.Float64, 'g', -1, 64), Grade: int(hGrade.Int64), Passage: hPassage,
 			Reason: hReason, By: hBy, At: hAt.Time}
 	}
-	g.Analyst = c.staff != nil && s.Analysts[c.staff.Email]
+	g.Analyst, g.Second = c.analyst(), c.second()
+	g.Own = g.Held != nil && c.staff != nil && strings.EqualFold(g.Held.By, c.staff.Email)
 	if vsum.Valid {
 		g.Verification = &verificationView{Summary: vsum.String, Passed: vpassed.Bool}
 		var fs []findingView
@@ -678,7 +684,7 @@ func (s *Server) staffGrade(c *Call) error {
 		return err
 	}
 	f := c.R.PostFormValue
-	analyst := s.Analysts[c.staff.Email]
+	analyst, second := c.analyst(), c.second()
 	switch f("action") {
 	case "confirm", "decline", "reviewed", "assess", "approve", "return":
 		if analyst {
@@ -721,13 +727,15 @@ func (s *Server) staffGrade(c *Call) error {
 	if g.Reason == "" || len(g.Reason) > 300 || (grade > 0 && g.Passage == "") || len(g.Passage) > 200 {
 		return Bad("Give the passage relied on (page and line) and a one-line reason.")
 	}
-	if s.Impact != nil && (analyst || f("confirm") != "1") {
+	if s.Impact != nil && (analyst || second || f("confirm") != "1") {
 		changes, err := s.Impact(c.R.Context(), id, rubric, grade)
 		if err != nil {
 			return err
 		}
-		if len(changes) > 0 && analyst {
-			// Stage 5: a signer approves every analyst's grade that moves a band.
+		if len(changes) > 0 && (analyst || second) {
+			// Stage 5: a signer approves every analyst's grade that moves a
+			// band. Stage 7: a second signer's own grade too; they never
+			// sign their own.
 			return s.hold(c, g, rubric, grade)
 		}
 		if len(changes) > 0 {
@@ -738,7 +746,7 @@ func (s *Server) staffGrade(c *Call) error {
 			return c.staffRender("staff_confirm", "Confirm a band change", g)
 		}
 	}
-	confirmed := f("confirm") == "1" && !analyst
+	confirmed := f("confirm") == "1" && !analyst && !second
 	from := g.proposal(f("proposal"))
 	tx, err := s.Grader.BeginTx(c.R.Context(), nil)
 	if err != nil {
@@ -771,19 +779,13 @@ func (s *Server) staffGrade(c *Call) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Bad("This item has been graded already.")
 	}
-	who := "signer:"
-	if analyst {
-		who = "analyst:"
-	}
 	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO audit.log (tenant_id, supplier_id, actor, action, object, detail)
-		VALUES ('00000000-0000-0000-0000-000000000000', $1, $2, 'grade', $3, $4)`, g.Supplier, who+c.staff.Email, "question:"+g.Q.ID,
+		VALUES ('00000000-0000-0000-0000-000000000000', $1, $2, 'grade', $3, $4)`, g.Supplier, c.gradeActor(), "question:"+g.Q.ID,
 		fmt.Sprintf("rubric %g, E%d, %s; %s; band change confirmed %v", rubric, grade, g.Passage, g.Reason, confirmed)); err != nil {
 		return err
 	}
-	if analyst {
-		if err := s.sample(c, tx, id); err != nil {
-			return err
-		}
+	if err := s.sample(c, tx, id, c.staff.Email); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -811,7 +813,7 @@ func (s *Server) hold(c *Call, g *gradeItem, rubric float64, grade int) error {
 		return Bad("This item has been graded already.")
 	}
 	if _, err := tx.ExecContext(c.R.Context(), `INSERT INTO audit.log (tenant_id, supplier_id, actor, action, object, detail)
-		VALUES ('00000000-0000-0000-0000-000000000000', $1, $2, 'grade.hold', $3, $4)`, g.Supplier, "analyst:"+c.staff.Email, "question:"+g.Q.ID,
+		VALUES ('00000000-0000-0000-0000-000000000000', $1, $2, 'grade.hold', $3, $4)`, g.Supplier, c.gradeActor(), "question:"+g.Q.ID,
 		fmt.Sprintf("rubric %g, E%d, %s; %s; moves a band: held for a signer", rubric, grade, g.Passage, g.Reason)); err != nil {
 		return err
 	}
@@ -828,7 +830,7 @@ func (s *Server) staffHeld(c *Call, g *gradeItem, action string) error {
 	if g.Held == nil {
 		return Bad("No analyst's grade of this item is waiting.")
 	}
-	if g.Held.By == c.staff.Email {
+	if strings.EqualFold(g.Held.By, c.staff.Email) {
 		return Bad("Another signer decides your own held grade.")
 	}
 	reason := strings.TrimSpace(c.R.PostFormValue("reason"))
@@ -867,8 +869,8 @@ func (s *Server) staffHeld(c *Call, g *gradeItem, action string) error {
 		VALUES ('00000000-0000-0000-0000-000000000000', $1, $2, $3, $4, $5)`, g.Supplier, "signer:"+c.staff.Email, "grade."+action, "question:"+g.Q.ID, detail); err != nil {
 		return err
 	}
-	if action == "approve" && s.Analysts[g.Held.By] {
-		if err := s.sample(c, tx, g.ID); err != nil {
+	if action == "approve" {
+		if err := s.sample(c, tx, g.ID, g.Held.By); err != nil {
 			return err
 		}
 	}
@@ -884,11 +886,20 @@ func (s *Server) staffHeld(c *Call, g *gradeItem, action string) error {
 	return c.redirect("/staff/", "Approved "+g.Q.ID+".")
 }
 
-// sample puts an analyst's grade in the double-graded sample if the keyed
-// hash picks it (grading.Selected): a signer then grades it again, blind,
-// in V3's view (run "double").
-func (s *Server) sample(c *Call, tx *sql.Tx, id string) error {
-	if len(s.SampleKey) == 0 || !grading.Selected(s.SampleKey, id, grading.Rate) {
+// sample puts a hand grade in the double-graded sample if the keyed hash
+// picks it at its grader's rate (grading.Selected, sampleRate): another
+// signer then grades it again, blind, in V3's view (run "double"). The
+// hash is monotone in the rate, so a trainee's sample holds the 10% it
+// would have had anyway.
+func (s *Server) sample(c *Call, tx *sql.Tx, id, grader string) error {
+	if len(s.SampleKey) == 0 {
+		return nil
+	}
+	rate, err := s.sampleRate(c.R.Context(), tx, grader)
+	if err != nil {
+		return err
+	}
+	if rate == 0 || !grading.Selected(s.SampleKey, id, rate) {
 		return nil
 	}
 	var added bool
@@ -897,7 +908,7 @@ func (s *Server) sample(c *Call, tx *sql.Tx, id string) error {
 
 // analystBarred reports an analyst outside the queue.
 func (s *Server) analystBarred(c *Call, rt Route) bool {
-	if c.staff == nil || !s.Analysts[c.staff.Email] {
+	if !c.analyst() {
 		return false
 	}
 	switch rt.Path {
@@ -922,6 +933,9 @@ func (s *Server) analystRefuse(w http.ResponseWriter, r *http.Request, c *Call) 
 func (s *Server) staffDecide(c *Call, g *gradeItem, action string) error {
 	if !g.Verified() {
 		return Bad("Only a verified or assessed grade is confirmed or declined.")
+	}
+	if action == "reviewed" && c.second() && strings.EqualFold(g.GradedBy, c.staff.Email) {
+		return Bad("Another signer reviews a grade you confirmed.")
 	}
 	reason := strings.TrimSpace(c.R.PostFormValue("reason"))
 	if len(reason) > 300 || (action == "decline" && reason == "") {

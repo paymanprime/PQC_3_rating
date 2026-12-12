@@ -1,0 +1,22 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Software signatures{{if $d.Supplier}}: {{$d.Supplier}}{{end}}</h1>
+<p>Where {{if eq .Role "supplier"}}you publish{{else}}this supplier publishes{{end}} software from, and which algorithms sign it: package repositories, signing keyrings, code-signing certificates, Sigstore bundles, container images, a Go checksum database. We read each channel weekly and record the algorithm and key size; we do not verify the signatures, which is your verification tools' job. A channel we could not read is shown as unread, never as unsigned. From method 1.3, a channel signed with a disallowed algorithm (DSA, RSA below 2,048 bits, SHA-1) lowers the score, one signed with a post-quantum algorithm raises it, and today's algorithms are reported without moving it.</p>
+{{if $d.Channels}}<table class="list">
+<tr><th>Channel</th><th>Declared by</th><th>Last read</th><th>What signs it</th><th></th></tr>
+{{range $d.Channels}}<tr><td>{{.KindName}}<br><code>{{.Ref}}</code></td><td>{{if eq .Source "buyer"}}your organisation{{else if eq .Source "supplier"}}the supplier{{else}}discovery{{end}}</td>
+<td>{{if .ReadAt.Valid}}{{date .ReadAt}}{{else}}not yet{{end}}</td>
+<td>{{if not .ReadAt.Valid}}—{{else if ne .Outcome "ok"}}<strong>Unread</strong>: {{.Summary}}{{else if .Result}}{{if .Result.Unsigned}}No signature found{{else}}{{range $i, $s := .Result.Sigs}}{{if $i}}; {{end}}{{$s.Format}}: {{$s.Key.Alg}}{{if $s.Key.Param}} {{$s.Key.Param}}{{end}}{{if $s.Key.Bits}} {{$s.Key.Bits}}{{end}}{{if $s.Key.SHA1}} with SHA-1{{end}}{{if $s.Estimated}} (inferred from the signature, confidence {{f1 $s.Confidence}}){{end}}{{end}}{{end}}{{else}}{{.Summary}}{{end}}</td>
+<td>{{if .Mine}}<form method="post" action="{{if eq $.Role "supplier"}}/portal/software/{{.ID}}/remove{{else}}/app/software/{{.ID}}/remove{{end}}" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link">Remove</button></form>{{end}}</td></tr>{{end}}
+</table>{{else}}<p>No channels declared yet.</p>{{end}}
+{{if $d.CanDeclare}}
+<h2>Declare a channel</h2>
+<form method="post" action="{{if eq .Role "supplier"}}/portal/software{{else}}/app/suppliers/{{$d.SupplierID}}/software{{end}}" class="row">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Kind <select name="kind">{{range $d.Kinds}}<option value="{{.}}">{{index $d.KindNames .}}</option>{{end}}</select></label>
+<label>Where <input name="ref" required maxlength="2048" placeholder="https://packages.example.com/dists/stable/InRelease"></label>
+<button>Declare</button>
+</form>
+<p class="note">An https:// URL for a signature, keyring, certificate or bundle; an image as registry/repository:tag (a bare repository is on Docker Hub); a checksum database's verifier key as name+hash+key.{{if ne .Role "supplier"}} A channel you declare is seen by your organisation only.{{end}}</p>
+{{end}}
+{{template "foot" .}}

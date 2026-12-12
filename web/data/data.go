@@ -46,6 +46,9 @@ type Server struct {
 	Pages Pages   // nil: documents' pages are not served
 	Now   func() time.Time
 	Log   *slog.Logger
+	// ServedSpec is the specification as served: Spec with this stack's
+	// base URL (internal/specbase); nil serves Spec.
+	ServedSpec []byte
 }
 
 // Limits: 10 requests a second a platform (a burst of 20), 1,000 records a
@@ -124,7 +127,11 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /data/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(Spec)
+		spec := s.ServedSpec
+		if spec == nil {
+			spec = Spec
+		}
+		_, _ = w.Write(spec)
 	})
 	for _, rt := range s.Routes() {
 		rt := rt

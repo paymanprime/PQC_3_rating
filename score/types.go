@@ -1,4 +1,4 @@
-// Package score implements rating methods 0.9, 1.0 and 1.1: six dimensions, policy profiles
+// Package score implements rating methods 0.9, 1.0, 1.1 and 1.3: six dimensions, policy profiles
 // as data, evidence grades, freshness and event invalidation, a seeded
 // bootstrap interval, bands from the lower bound, and triage.
 //
@@ -44,7 +44,8 @@ type Endpoint struct {
 	Declared      bool      `json:"declared,omitempty"`
 	Confirmed     bool      `json:"confirmed,omitempty"` // a buyer confirmed the role of this discovered endpoint (method 1.0)
 	ObservedAt    time.Time `json:"observed_at"`
-	Edge          bool      `json:"edge,omitempty"`       // terminated by a CDN
+	Edge          bool      `json:"edge,omitempty"`       // terminated by a CDN, as declared or discovered
+	CDN           string    `json:"cdn,omitempty"`        // the CDN the fourth-party graph sees in front (method 1.3 marks it an edge)
 	OriginLeg     Grade     `json:"origin_leg,omitempty"` // grade of evidence for the CDN-to-origin leg
 	BrowserFacing bool      `json:"browser_facing,omitempty"`
 	KEX           *KEX      `json:"kex,omitempty"` // nil: no successful observation
@@ -103,7 +104,7 @@ type Response struct {
 // identity provider signs tokens with, or the keys that sign its DNS zone.
 type Asset struct {
 	ID         string    `json:"id"`
-	Kind       string    `json:"kind"`  // AssetTokenSigning or AssetDNSSEC
+	Kind       string    `json:"kind"`  // AssetTokenSigning, AssetDNSSEC or AssetSoftwareSigning
 	Omega      float64   `json:"omega"` // role weight
 	Declared   bool      `json:"declared,omitempty"`
 	ObservedAt time.Time `json:"observed_at"`
@@ -112,8 +113,9 @@ type Asset struct {
 
 // Asset kinds.
 const (
-	AssetTokenSigning = "token-signing"
-	AssetDNSSEC       = "dnssec"
+	AssetTokenSigning    = "token-signing"
+	AssetDNSSEC          = "dnssec"
+	AssetSoftwareSigning = "software-signing" // a channel's signing keys (method 1.3)
 )
 
 // Snapshot is everything known about one supplier service at one time.

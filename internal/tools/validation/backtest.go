@@ -27,7 +27,8 @@ type Rated struct {
 	Tenant   string         `json:"tenant"`
 	Supplier string         `json:"supplier"`
 	Name     string         `json:"name"`
-	Profile  string         `json:"profile"` // name@version, as the rating names it
+	Profile  string         `json:"profile"`                // name@version, as the rating names it
+	Hash     string         `json:"profile_hash,omitempty"` // the profile's hash, so a custom profile resolves (Stage 6)
 	Snapshot score.Snapshot `json:"snapshot"`
 }
 
@@ -371,7 +372,7 @@ func FrozenPortfolio(ctx context.Context, db *sql.DB, asOf time.Time) ([]Rated, 
 	var out []Rated
 	for _, t := range tenants {
 		err := tenancy.Tx(ctx, db, tenancy.ForTenant(t), func(tx *sql.Tx) error {
-			rs, err := tx.QueryContext(ctx, `SELECT DISTINCT ON (r.supplier_id) r.supplier_id::text, coalesce(NULLIF(ts.label, ''), s.name), r.profile, b.body
+			rs, err := tx.QueryContext(ctx, `SELECT DISTINCT ON (r.supplier_id) r.supplier_id::text, coalesce(NULLIF(ts.label, ''), s.name), r.profile, r.profile_hash, b.body
 				FROM pqr.rating r JOIN pqr.rating_snapshot b ON b.id = r.snapshot JOIN pqr.supplier s ON s.id = r.supplier_id
 				JOIN pqr.tenant_supplier ts ON ts.tenant_id = r.tenant_id AND ts.supplier_id = r.supplier_id
 				WHERE r.tenant_id = $1 AND r.computed_at <= $2 ORDER BY r.supplier_id, r.computed_at DESC`, t, asOf)
@@ -382,7 +383,7 @@ func FrozenPortfolio(ctx context.Context, db *sql.DB, asOf time.Time) ([]Rated, 
 			for rs.Next() {
 				x := Rated{Tenant: t}
 				var body []byte
-				if err := rs.Scan(&x.Supplier, &x.Name, &x.Profile, &body); err != nil {
+				if err := rs.Scan(&x.Supplier, &x.Name, &x.Profile, &x.Hash, &body); err != nil {
 					return err
 				}
 				if err := json.Unmarshal(body, &x.Snapshot); err != nil {

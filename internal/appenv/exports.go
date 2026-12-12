@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/paymanprime/rating_pqc/platform"
-	"github.com/paymanprime/rating_pqc/web/data"
 	"strings"
 	"sync"
 
@@ -16,9 +14,12 @@ import (
 	"github.com/paymanprime/rating_pqc/export"
 	"github.com/paymanprime/rating_pqc/export/manifest"
 	"github.com/paymanprime/rating_pqc/export/sign"
+	"github.com/paymanprime/rating_pqc/internal/specbase"
+	"github.com/paymanprime/rating_pqc/platform"
 	"github.com/paymanprime/rating_pqc/region"
 	"github.com/paymanprime/rating_pqc/web/api"
 	"github.com/paymanprime/rating_pqc/web/app"
+	"github.com/paymanprime/rating_pqc/web/data"
 )
 
 // ExportKey names one published signing key.
@@ -186,7 +187,7 @@ func (a *App) API() (*api.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &api.Server{DB: a.Deps.DB, Bank: evidence.Default(), Log: a.Log, Region: rc}
+	s := &api.Server{DB: a.Deps.DB, Bank: evidence.Default(), Log: a.Log, Region: rc, ServedSpec: specbase.For(api.Spec, a.Deps.BaseURL)}
 	if b := a.exportsBucket(); b != nil {
 		s.Packs = b.Get
 	}
@@ -200,7 +201,7 @@ func Region() (region.Config, error) { return region.Parse(Get("PQR_REGION"), Ge
 // DataAPI is the licensed data API for platforms (Stage 6), with documents'
 // pages from the converted bucket.
 func (a *App) DataAPI() *data.Server {
-	s := &data.Server{DB: a.Deps.DB, Log: a.Log}
+	s := &data.Server{DB: a.Deps.DB, Log: a.Log, ServedSpec: specbase.For(data.Spec, a.Deps.BaseURL)}
 	if b := Get("PQR_CONVERTED_BUCKET"); b != "" {
 		s.Pages = Bucket{a.AWS, b}
 	}

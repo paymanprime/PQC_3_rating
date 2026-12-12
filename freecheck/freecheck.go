@@ -107,8 +107,11 @@ type Deps struct {
 	Rule        classify.Rule
 	Canary      *Canary
 	Metrics     func(ctx context.Context, name string, value float64)
-	Log         *slog.Logger
-	Now         func() time.Time
+	// RegionMetrics is Metrics with a Region dimension (Stage 7's
+	// freshness by region).
+	RegionMetrics func(ctx context.Context, name, region string, value float64)
+	Log           *slog.Logger
+	Now           func() time.Time
 }
 
 func (d *Deps) now() time.Time {

@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"math/big"
 	"net"
@@ -261,7 +262,10 @@ func TestMonitorSSH(t *testing.T) {
 
 func TestMonitorIdentityProvider(t *testing.T) {
 	p, st, g := newProber(t)
+	p.Monitor.UserAgent = UserAgentFor("scan.probe.test")
+	var agents []string
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		agents = append(agents, r.UserAgent())
 		switch r.URL.Path {
 		case "/.well-known/openid-configuration":
 			fmt.Fprint(w, `{"issuer":"https://login.probe.test","jwks_uri":"https://keys.probe.test/keys","id_token_signing_alg_values_supported":["ES256"]}`)
@@ -284,6 +288,15 @@ func TestMonitorIdentityProvider(t *testing.T) {
 	if o.Outcome != probemsg.OutcomeOK || o.OIDC == nil || len(o.OIDC.Keys) != 1 || o.OIDC.Keys[0].Param != "P-384" {
 		t.Fatalf("OIDC: %+v %+v", o, o.OIDC)
 	}
+	// Every request names the probe and its probing notice (RFC 9511).
+	for _, a := range agents {
+		if a != "pqr-probe/1 (+https://scan.probe.test/.well-known/probing.txt)" {
+			t.Errorf("User-Agent %q", a)
+		}
+	}
+	if len(agents) != 2 {
+		t.Errorf("%d requests", len(agents))
+	}
 	// A key-set host that has opted out is not fetched, though the issuer may be.
 	g.names["keys.probe.test"] = true
 	if o := job(); o.Outcome == probemsg.OutcomeOK || o.OIDC != nil && len(o.OIDC.Keys) > 0 || !strings.Contains(o.Error, "opted out") {
@@ -297,6 +310,39 @@ func TestMonitorDNSKEYWithoutResolver(t *testing.T) {
 		Jobs: []probemsg.MonJob{{ID: 1, Probe: probemsg.ProbeDNSKEY}}})).Monitor[0]
 	if o.Outcome != probemsg.OutcomeUnreachable || !strings.Contains(o.Error, "resolver") {
 		t.Fatalf("%+v", o)
+	}
+}
+
+// Stage 7: the fourth-party DNS probe needs a resolver, and with the lab
+// (PQR_FPLAB) records the chain, the addresses and, for a zone, NS and MX.
+func TestMonitorFP(t *testing.T) {
+	p, st, _ := newProber(t)
+	group := func(arg string) probemsg.Group {
+		return monitorGroup(probemsg.MonTarget{TargetID: 9, Protocol: probemsg.ProtoFP, Host: "supplier-one.test",
+			Jobs: []probemsg.MonJob{{ID: 1, Probe: probemsg.ProbeFP, Arg: arg}}})
+	}
+	o := monitorResult(t, p, st, group(probemsg.ArgZone)).Monitor[0]
+	if o.Outcome != probemsg.OutcomeUnreachable || !strings.Contains(o.Error, "resolver") {
+		t.Fatalf("%+v", o)
+	}
+	lab := os.Getenv("PQR_FPLAB")
+	if lab == "" {
+		t.Skip("set PQR_FPLAB=127.0.0.1:5311 after running lab/fourthparty/setup.sh")
+	}
+	p.Monitor.Resolver = lab
+	o = monitorResult(t, p, st, group(probemsg.ArgZone)).Monitor[0]
+	if o.Outcome != probemsg.OutcomeOK || o.FP == nil || !o.FP.Zone || strings.Join(o.FP.NS, " ") != "ns1.dns-x.test" ||
+		strings.Join(o.FP.MX, " ") != "mx1.mail-y.test" {
+		t.Fatalf("zone: %+v %+v", o, o.FP)
+	}
+	g := group("")
+	g.Mon.Host = "legacy.supplier-one.test"
+	o = monitorResult(t, p, st, g).Monitor[0]
+	if o.Outcome != probemsg.OutcomeOK || o.FP == nil || o.FP.Zone || strings.Join(o.FP.Chain, " ") != "www.supplier-one.test d123.cdn-a.test" || len(o.FP.V4) != 1 {
+		t.Fatalf("host: %+v %+v", o, o.FP)
+	}
+	if err := group("ns").Validate(); err == nil {
+		t.Error("an FP job with an unknown argument validated")
 	}
 }
 
@@ -355,6 +401,45 @@ func TestMonitorSAML(t *testing.T) {
 	}
 	if o := job([]string{"supplier.example"}); o.Outcome == probemsg.OutcomeOK || !strings.Contains(o.Error, "not on the supplier's domains") {
 		t.Fatalf("metadata off the supplier's domains read: %+v", o)
+	}
+}
+
+// Stage 7: a software channel's certificate is read through the guarded
+// client (the deny list is checked by name on each request); a missing file
+// is a failed read; a group whose path does not round-trip is refused.
+func TestMonitorSW(t *testing.T) {
+	p, st, _ := newProber(t)
+	k, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "code signing"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, _ := x509.CreateCertificate(rand.Reader, tpl, tpl, &k.PublicKey, k)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/codesign.pem" {
+			_ = pem.Encode(w, &pem.Block{Type: "CERTIFICATE", Bytes: der})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	leaf, roots := caSigned(t, "files.probe.test")
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{leaf}}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	p.Monitor.Dial, p.Monitor.RootCAs = route(map[int]string{443: srv.Listener.Addr().String()}), roots
+	job := func(host, path string) probemsg.MonObs {
+		return monitorResult(t, p, st, monitorGroup(probemsg.MonTarget{TargetID: 12, Protocol: probemsg.ProtoSW, Host: host, Port: 443,
+			Path: path, Entity: "x509", Jobs: []probemsg.MonJob{{ID: 1, Probe: probemsg.ProbeSW}}})).Monitor[0]
+	}
+	o := job("files.probe.test", "/codesign.pem")
+	if o.Outcome != probemsg.OutcomeOK || o.SW == nil || len(o.SW.Keys()) != 1 || o.SW.Keys()[0].Param != "P-384" {
+		t.Fatalf("certificate: %+v %+v", o, o.SW)
+	}
+	if o := job("files.probe.test", "/missing.pem"); o.Outcome == probemsg.OutcomeOK {
+		t.Fatalf("a missing file read: %+v", o)
+	}
+	g := monitorGroup(probemsg.MonTarget{TargetID: 12, Protocol: probemsg.ProtoSW, Host: "files.probe.test", Port: 443,
+		Path: "/a b", Entity: "x509", Jobs: []probemsg.MonJob{{ID: 1, Probe: probemsg.ProbeSW}}})
+	if err := g.Validate(); err == nil {
+		t.Error("a malformed channel target validated")
 	}
 }
 

@@ -74,6 +74,12 @@ jobs:
           echo "PQR_DNSLAB=127.0.0.1:5302" >> "$GITHUB_ENV"
           echo "PQR_REQUIRE_DNSLAB=1" >> "$GITHUB_ENV"
 
+      - name: Fourth-party DNS lab, BIND serving CNAME chains into CDN zones (Stage 7)
+        run: |
+          sudo NAMED=/usr/local/sbin/named-lab sh lab/fourthparty/setup.sh /tmp/fplab
+          echo "PQR_FPLAB=127.0.0.1:5311" >> "$GITHUB_ENV"
+          echo "PQR_REQUIRE_FPLAB=1" >> "$GITHUB_ENV"
+
       - name: Python's cryptography with ML-DSA, for the pack verifier (W-09)
         run: |
           python3 -m venv "$RUNNER_TEMP/py"
@@ -155,6 +161,10 @@ jobs:
           ./auditlog FuzzParse
           ./dirsync FuzzParseEvent
           ./offline FuzzUpload
+          ./swsig FuzzParseSignatures
+          ./swsig FuzzParseChannel
+          ./ctmatch FuzzParseDataTile
+          ./ctmatch FuzzParseCheckpoint
           LIST
 
       - name: probing.txt expires at least 90 days ahead

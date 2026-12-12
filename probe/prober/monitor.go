@@ -8,6 +8,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/paymanprime/rating_pqc/discovery/dnsq"
+	"github.com/paymanprime/rating_pqc/fourthparty"
+	"github.com/paymanprime/rating_pqc/swsig"
 	"net"
 	"net/http"
 	"net/netip"
@@ -33,10 +36,14 @@ import (
 // Monitor holds the Stage 3 probes' settings. A zero value runs them with
 // the defaults below; Resolver must be set for DNSKEY.
 type Monitor struct {
-	Resolver   string        // a validating resolver, host:53, in this region (the VPC's, with DNSSEC validation on)
-	Helo       string        // EHLO name; default mailprobe.Helo
-	SSHVersion string        // SSH version string; default sshprobe.ClientVersion
-	Timeout    time.Duration // per SSH, mail, DNS or HTTP exchange; default 15 s
+	Resolver   string // a validating resolver, host:53, in this region (the VPC's, with DNSSEC validation on)
+	Helo       string // EHLO name; default mailprobe.Helo
+	SSHVersion string // SSH version string; default sshprobe.ClientVersion
+	// UserAgent names the probe and its probing notice on every HTTP request
+	// it makes (identity providers, SAML metadata, software channels); the
+	// prober sets it from the scanner zone (UserAgentFor).
+	UserAgent string
+	Timeout   time.Duration // per SSH, mail, DNS or HTTP exchange; default 15 s
 	// MTC is the Merkle Tree Certificate detector's configuration (Stage 5,
 	// PQR_MTC): the trust_anchors code point and the MTC CAs. Unset, MTC
 	// jobs report "not_configured".
@@ -210,6 +217,32 @@ func (p *Prober) runMonitor(ctx context.Context, g probemsg.Group, r *probemsg.R
 			if err != nil {
 				fail(probemsg.OutcomeProtocol, err)
 			}
+		case probemsg.ProbeFP:
+			// Stage 7: the fourth-party graph's DNS, through this region's
+			// resolver. No connection to the supplier is made.
+			if p.Monitor.Resolver == "" {
+				fail(probemsg.OutcomeUnreachable, errors.New("no resolver configured"))
+				break
+			}
+			res, err := fourthparty.Collect(ctx, &dnsq.Client{Server: p.Monitor.Resolver, Timeout: p.Monitor.timeout()}, m.Host, j.Arg == probemsg.ArgZone)
+			o.FP = &res
+			if err != nil {
+				fail(probemsg.OutcomeProtocol, err)
+			}
+		case probemsg.ProbeSW:
+			// Stage 7: which algorithms sign a software channel. The names
+			// are checked against the deny list on every request, redirects
+			// included; nothing is verified.
+			t, err := swsig.ParseTarget(m.Entity, m.Host, m.Path)
+			if err != nil {
+				fail(probemsg.OutcomeProtocol, err)
+				break
+			}
+			res, err := swsig.Read(ctx, p.oidcClient(dial), t)
+			o.SW = &res
+			if err != nil {
+				fail(probemsg.OutcomeProtocol, err)
+			}
 		case probemsg.ProbeOIDC:
 			res, err := oidcprobe.Probe(ctx, p.oidcClient(dial), m.URL(), m.Domains)
 			o.OIDC = res
@@ -368,7 +401,17 @@ func (g guardedNames) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err := g.p.Guard.CheckName(r.URL.Hostname(), g.p.now()); err != nil {
 		return nil, err
 	}
+	if ua := g.p.Monitor.UserAgent; ua != "" {
+		r = r.Clone(r.Context()) // a RoundTripper must not change its request
+		r.Header.Set("User-Agent", ua)
+	}
 	return g.next.RoundTrip(r)
+}
+
+// UserAgentFor is the HTTP probes' User-Agent for a scanner zone: the
+// product and its probe description file (RFC 9511).
+func UserAgentFor(scannerZone string) string {
+	return "pqr-probe/1 (+" + sshprobe.ProbingURL(scannerZone) + ")"
 }
 
 func connOutcome(err error) string {

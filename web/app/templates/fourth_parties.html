@@ -1,0 +1,37 @@
+{{template "head" .}}
+{{$d := .Data}}
+<h1>Fourth parties</h1>
+<p>The providers behind your suppliers' public endpoints: CDNs, cloud hosting, DNS, mail, certificate authorities and identity providers. <strong>These are inferred from public observation, not from contracts</strong>: an edge says a name resolves into a provider's network, or a certificate was issued by it, not that a contract exists. Each one names the signal it rests on and a confidence; where two signals disagree, both are kept and flagged. The views below count edges at a confidence of {{pct 0.5}} or more.</p>
+{{if $d.Lag}}<p class="note">These views are read from a replica that is {{lag $d.Lag}} behind.</p>{{end}}
+<h2>Concentration</h2>
+{{if $d.Views}}
+<p>Each provider's share of your portfolio in its category, weighted by tier (critical suppliers count three times, tier 2 twice, others once); a supplier using two providers counts half to each. The Herfindahl-Hirschman index is the sum of squared shares times 10,000: above 2,500 is usually called highly concentrated.</p>
+<table class="list">
+<tr><th>Category</th><th>Suppliers seen</th><th>HHI</th><th>Largest providers (weighted share)</th><th>Relying on the largest alone</th></tr>
+{{range $d.Views}}<tr><td>{{index $d.Names .Category}}</td><td>{{.Covered}}</td><td>{{printf "%.0f" .HHI}}</td>
+<td>{{range $i, $s := .Shares}}{{if lt $i 3}}{{if $i}}, {{end}}{{$s.Provider}} {{pct $s.Weighted}}{{end}}{{end}}</td><td>{{.SingleTop}}</td></tr>{{end}}
+</table>
+{{else}}<p>No edges yet: the probes read each endpoint's DNS daily and each supplier's zone weekly, and the graph is classified every hour.</p>{{end}}
+{{if $d.CDNs}}
+<h2>What if a CDN changed its key exchange?</h2>
+<p>A CDN chooses the key exchange a browser negotiates with your suppliers' sites. Pick one to see how your ratings would move if it turned hybrid key exchange off at its edge, or on. We re-score each supplier's latest rating with its own profile and method; nothing is stored.</p>
+<form method="get" action="/app/fourth-parties/whatif" class="row">
+<label>CDN <select name="provider">{{range $d.CDNs}}<option value="{{.Provider}}">{{.Name}} ({{.Suppliers}} suppliers)</option>{{end}}</select></label>
+<label>Hybrid key exchange <select name="change"><option value="off">turned off</option><option value="on">turned on</option></select></label>
+<button>Show</button>
+</form>
+<table class="list">
+<tr><th>CDN</th><th>Your suppliers behind it</th><th>Hybrid key exchange to origins</th></tr>
+{{range $d.CDNs}}<tr><td>{{.Name}}</td><td>{{.Suppliers}}</td><td>{{with .Fact}}{{if eq .OriginLeg "preferred"}}Offered and preferred{{else if eq .OriginLeg "setting"}}Offered as a setting{{else}}Not known{{end}}{{if .Source}} (<a href="{{.Source}}">source</a>, checked {{.Checked}}){{end}}{{else}}Not known{{end}}</td></tr>{{end}}
+</table>
+<p>From method 1.3, an endpoint behind a CDN counts as an edge: its key exchange counts at a discount until the CDN-to-origin leg has evidence of grade E3 or above.</p>
+{{end}}
+<h2>Suppliers</h2>
+{{if $d.Suppliers}}<table class="list">
+<tr><th>Supplier</th><th>Tier</th>{{range $d.Categories}}<th>{{index $d.Names .}}</th>{{end}}</tr>
+{{range $s := $d.Suppliers}}<tr><td><a href="/app/fourth-parties/suppliers/{{$s.ID}}">{{$s.Name}}</a></td><td>{{$s.Tier}}</td>{{range $d.Categories}}<td>{{join (index $s.Providers .) ", "}}</td>{{end}}</tr>{{end}}
+</table>{{end}}
+{{if $d.Without}}<p>{{$d.Without}} suppliers have no edge yet.</p>{{end}}
+<h2>Register of information</h2>
+<p><a href="/app/fourth-parties/register.csv">Download a draft (CSV)</a> of the providers behind each supplier, for DORA's register of information. It is a draft for you to confirm: each row carries its signals and confidence, and none is a subcontractor until you say so.</p>
+{{template "foot" .}}

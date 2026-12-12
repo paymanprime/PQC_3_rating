@@ -24,7 +24,7 @@ resource "aws_sns_topic_subscription" "ops" {
 # keeps the alarm within CloudWatch's one-day evaluation limit; a day with no
 # run at all is missing data, which counts as failure.
 resource "aws_cloudwatch_metric_alarm" "refdata_stale" {
-  for_each            = toset(["chrome_root_store", "ccadb", "cdn_ranges"])
+  for_each            = toset(["chrome_root_store", "ccadb", "cdn_ranges", "provider_ranges"]) # provider_ranges: Stage 7's fourth-party graph
   alarm_name          = "refdata-stale-${each.value}"
   alarm_description   = "No good ${each.value} run for ${var.refdata_stale_hours} hours; the last good copy stays in force"
   namespace           = "PQR/Refdata"

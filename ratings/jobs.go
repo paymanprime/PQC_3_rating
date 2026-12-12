@@ -43,10 +43,12 @@ type Deps struct {
 	BaseURL string
 	Bank    *evidence.Bank
 	Method  *score.Method // tests: one method, no preview
-	// Dates overrides the global flags' method 1.1 dates (tests).
-	Dates *Schedule
-	Now   func() time.Time
-	Log   *slog.Logger
+	// Dates overrides the global flags' method 1.1 dates, Dates13 method
+	// 1.3's (tests).
+	Dates   *Schedule
+	Dates13 *Schedule
+	Now     func() time.Time
+	Log     *slog.Logger
 }
 
 func (d *Deps) now() time.Time {
@@ -80,11 +82,17 @@ func (s Schedule) InForce(at time.Time) bool { return !s.From.IsZero() && !at.Be
 
 // ReadSchedule reads method 1.1's dates from the global flags.
 func ReadSchedule(ctx context.Context, q store.Querier) (Schedule, error) {
+	return ReadScheduleOf(ctx, q, "method11")
+}
+
+// ReadScheduleOf reads a method's dates from the global flags NAME_notice
+// and NAME_from: method11 (Stage 5), method13 (Stage 7).
+func ReadScheduleOf(ctx context.Context, q store.Querier, name string) (Schedule, error) {
 	var s Schedule
 	for _, f := range []struct {
 		name string
 		t    *time.Time
-	}{{"method11_notice", &s.Notice}, {"method11_from", &s.From}} {
+	}{{name + "_notice", &s.Notice}, {name + "_from", &s.From}} {
 		var v *time.Time
 		err := freecheck.Flag(ctx, q, f.name, &v)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -95,7 +103,7 @@ func ReadSchedule(ctx context.Context, q store.Querier) (Schedule, error) {
 		}
 	}
 	if !s.Notice.IsZero() && !s.From.IsZero() && !s.Notice.Before(s.From) {
-		return Schedule{}, errors.New("ratings: method11_notice must come before method11_from")
+		return Schedule{}, fmt.Errorf("ratings: %s_notice must come before %s_from", name, name)
 	}
 	return s, nil
 }
@@ -107,21 +115,40 @@ func (d *Deps) schedule(ctx context.Context, q store.Querier) (Schedule, error) 
 	return ReadSchedule(ctx, q)
 }
 
+func (d *Deps) schedule13(ctx context.Context, q store.Querier) (Schedule, error) {
+	if d.Dates13 != nil {
+		return *d.Dates13, nil
+	}
+	return ReadScheduleOf(ctx, q, "method13")
+}
+
 // methodFor is the method a tenant's ratings use at a time, and the method
-// previewed beside it, if any: 1.1 for every tenant once in force; before
-// that 1.0 once the tenant's "method10" flag is on (R2), else 0.9; during
-// 1.1's notice period, 1.1 is computed beside the method in force. A
-// Deps.Method set in tests wins and previews nothing.
+// previewed beside it, if any: 1.3 for every tenant once in force (Stage
+// 7), with 1.3 previewed beside 1.1 during its notice; 1.1 for every tenant
+// once in force; before that 1.0 once the tenant's "method10" flag is on
+// (R2), else 0.9; during 1.1's notice period, 1.1 is computed beside the
+// method in force. A Deps.Method set in tests wins and previews nothing.
 func (d *Deps) methodFor(ctx context.Context, tx *sql.Tx, tenant string, at time.Time) (score.Method, *Preview, error) {
 	if d.Method != nil {
 		return *d.Method, nil, nil
+	}
+	sch13, err := d.schedule13(ctx, tx)
+	if err != nil {
+		return score.Method{}, nil, err
+	}
+	if sch13.InForce(at) {
+		return score.Method13(), nil, nil
 	}
 	sch, err := d.schedule(ctx, tx)
 	if err != nil {
 		return score.Method{}, nil, err
 	}
 	if sch.InForce(at) {
-		return score.Method11(), nil, nil
+		var pv *Preview
+		if sch13.Previewing(at) {
+			pv = &Preview{Method: score.Method13(), From: sch13.From}
+		}
+		return score.Method11(), pv, nil
 	}
 	var on bool
 	err = tx.QueryRowContext(ctx, `SELECT enabled FROM pqr.tenant_flag WHERE tenant_id = $1 AND flag = 'method10'`, tenant).Scan(&on)
