@@ -145,6 +145,14 @@ func Score(s Snapshot, p *Profile, m Method) (Rating, error) {
 					Detail: "signed with an algorithm no worse than unsigned software; reported, not scored"})
 				continue
 			}
+			if x.Kind == AssetSoftwareSigning {
+				if a <= m.DNSSECPenaltyMax {
+					r.Findings = append(r.Findings, Finding{Code: "SWSIGWEAK", Ref: x.ID,
+						Detail: "signed with an algorithm already disallowed (DSA, RSA below 2,048 bits, or SHA-1); signing with a current or post-quantum algorithm lifts it"})
+				} else {
+					r.Findings = append(r.Findings, Finding{Code: "SWSIGPQ", Ref: x.ID, Detail: "signed with a post-quantum algorithm"})
+				}
+			}
 			omega := x.Omega
 			if m.DiscoveredOmega > 0 && !x.Declared && omega > m.DiscoveredOmega {
 				omega = m.DiscoveredOmega

@@ -47,13 +47,13 @@ func TestMethod13SoftwareSigning(t *testing.T) {
 		}
 	}
 	for _, k := range []Key{{Alg: "dsa"}, {Alg: "rsa", Bits: 1024}, {Alg: "rsa", Bits: 4096, SHA1: true}} {
-		if r := with(sw("apt", true, asOf, k)); r.S[2] >= plain.S[2] {
-			t.Errorf("%+v: a disallowed signing key should lower S2", k)
+		if r := with(sw("apt", true, asOf, k)); r.S[2] >= plain.S[2] || !hasFinding(r, "SWSIGWEAK", "apt") {
+			t.Errorf("%+v: a disallowed signing key should lower S2, and say so", k)
 		}
 	}
 	for _, k := range []Key{{Alg: "composite", Param: "ML-DSA-65+Ed25519"}, {Alg: "lms"}, {Alg: "ml-dsa", Param: "ML-DSA-87"}, {Alg: "slh-dsa"}} {
-		if r := with(sw("oci", true, asOf, k)); r.S[2] <= plain.S[2] || r.Score <= plain.Score {
-			t.Errorf("%+v: a post-quantum signing key should raise the score", k)
+		if r := with(sw("oci", true, asOf, k)); r.S[2] <= plain.S[2] || r.Score <= plain.Score || !hasFinding(r, "SWSIGPQ", "oci") {
+			t.Errorf("%+v: a post-quantum signing key should raise the score, and say so", k)
 		}
 	}
 	// A channel is as weak as its weakest key.

@@ -89,17 +89,34 @@ func QueueNotices(ctx context.Context, q store.Querier, method string, from time
 	return n, nil
 }
 
+// Remedies say what would change a finding back (Stage 7 plan, "Edges and
+// the origin leg": each letter says what lifts the discount).
+var Remedies = map[string]string{
+	"CDNEDGE": "Evidence for the CDN-to-origin leg lifts the discount: the CDN's origin settings showing hybrid key exchange to your origin, " +
+		"a handshake record from the origin (the on-premises verifier, or an origin we can probe), or the CDN's own statement, at its grade.",
+	"SWSIGWEAK": "Signing that channel with a current algorithm removes the penalty; signing it with a post-quantum one (ML-DSA, SLH-DSA, LMS or XMSS) earns credit.",
+}
+
 func describe(fs []score.Finding) string {
 	if len(fs) == 0 {
 		return "  (no single finding: the change comes from how existing observations are weighed)\n"
 	}
 	var b strings.Builder
+	remedies := map[string]bool{}
 	for _, f := range fs {
 		fmt.Fprintf(&b, "  - %s %s", f.Code, f.Ref)
 		if f.Detail != "" {
 			fmt.Fprintf(&b, ": %s", f.Detail)
 		}
 		b.WriteString("\n")
+		if _, ok := Remedies[f.Code]; ok {
+			remedies[f.Code] = true
+		}
+	}
+	for _, code := range []string{"CDNEDGE", "SWSIGWEAK"} {
+		if remedies[code] {
+			fmt.Fprintf(&b, "  What changes it back: %s\n", Remedies[code])
+		}
 	}
 	return b.String()
 }

@@ -115,3 +115,52 @@ func TestSoftwareAssets(t *testing.T) {
 		t.Errorf("method 1.3: unsigned %.3f, DSA %.3f, LMS %.3f", base13.Score, dsa.Score, lms.Score)
 	}
 }
+
+// TestMethod13Schedule: 1.1 in force; during 1.3's notice, 1.3 is computed
+// beside it; once 1.3 is in force every tenant's ratings use it, and every
+// stored rating still recomputes under its own method.
+func TestMethod13Schedule(t *testing.T) {
+	su, _, d, _ := setup(t)
+	now := time.Now()
+	d.Dates = &Schedule{Notice: now.Add(-60 * 24 * time.Hour), From: now.Add(-40 * 24 * time.Hour)}
+	previews := func() int {
+		var n int
+		if err := su.QueryRow(`SELECT count(*) FROM pqr.rating_preview WHERE tenant_id = $1 AND method = '1.3.0'`, tA).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	d.Dates13 = &Schedule{Notice: now.Add(24 * time.Hour), From: now.Add(31 * 24 * time.Hour)}
+	if r := rate(t, d, tA); r.Rating.Method != "1.1.0" || previews() != 0 {
+		t.Fatalf("before 1.3's notice: %s, %d previews", r.Rating.Method, previews())
+	}
+	d.Dates13 = &Schedule{Notice: now.Add(-24 * time.Hour), From: now.Add(29 * 24 * time.Hour)}
+	if r := rate(t, d, tA); r.Rating.Method != "1.1.0" || previews() != 1 {
+		t.Fatalf("during 1.3's notice: %s, %d previews", r.Rating.Method, previews())
+	}
+	d.Dates13 = &Schedule{Notice: now.Add(-31 * 24 * time.Hour), From: now.Add(-time.Hour)}
+	if r := rate(t, d, tA); r.Rating.Method != "1.3.0" {
+		t.Fatalf("1.3 in force: %s", r.Rating.Method)
+	}
+	rs, err := su.Query(`SELECT id::text FROM pqr.rating WHERE tenant_id = $1`, tA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rs.Close()
+	for rs.Next() {
+		var id string
+		_ = rs.Scan(&id)
+		if stored, again, err := Recompute(context.Background(), su, id); err != nil || stored != again {
+			t.Errorf("rating %s: %v; %s vs %s", id, err, stored, again)
+		}
+	}
+	// The global flags drive it in production.
+	if _, err := su.Exec(`UPDATE flag SET value = '"2028-08-01T04:00:00Z"' WHERE name = 'method13_notice';
+		UPDATE flag SET value = '"2028-09-01T04:00:00Z"' WHERE name = 'method13_from'`); err != nil {
+		t.Fatal(err)
+	}
+	s, err := ReadScheduleOf(context.Background(), su, "method13")
+	if err != nil || !s.InForce(time.Date(2028, 9, 1, 4, 0, 0, 0, time.UTC)) || !s.Previewing(time.Date(2028, 8, 15, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("%+v %v", s, err)
+	}
+}

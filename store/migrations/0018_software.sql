@@ -105,3 +105,9 @@ CREATE OR REPLACE FUNCTION target_visible(p_host text, p_port int, p_protocol te
 
 RESET ROLE;
 RESET search_path;
+
+-- Method 1.3's notice and the date it comes into force (Stage 7 plan,
+-- "Release": 1 August and 1 September 2028), as for 1.1: until both are
+-- set, 1.3 is neither previewed nor used.
+INSERT INTO flag (name, value, changed_by) VALUES ('method13_notice', 'null', 'migration 0018'),
+  ('method13_from', 'null', 'migration 0018') ON CONFLICT (name) DO NOTHING;

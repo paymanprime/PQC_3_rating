@@ -29,6 +29,7 @@
 //	                                                       the probe hosts run "prober v1b" as a one-off task
 //	admin backtest ...                                     Stage 5's back-test of method 1.1
 //	admin method11 notify -in FILE -by WHO                 Stage 5's notices of method 1.1
+//	admin method13 notify -in FILE -by WHO                 Stage 7's notices of method 1.3
 //	admin residency setup|publish|subscribe|check ...      Stage 5's residency (the migrate step runs check)
 //	admin tenant move copy|switch|purge ...                Stage 5's move of a tenant between the stacks; copy takes
 //	                                                       -to-host H -to-secret ARN (the other stack's master secret)
@@ -84,7 +85,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | event publish ... | cbom ... | backtest ... | method11 notify ... | residency ... | tenant move ... | grading review|check ... | drill point|compare|rehearse ... | controls check|stale|period ... | audit check|checkpoint | platform ... | meter run|reconcile ... | v2 ... | v3 ... | v4 ... | v5 | v6 ... | v7 ...")
+	fmt.Fprintln(os.Stderr, "usage: admin migrate | flag list | flag set NAME VALUE | review list | review resolve | rerun | lab-check | status | keys | tenant ... | ratings recompute ... | event publish ... | cbom ... | backtest ... | method11|method13 notify ... | residency ... | tenant move ... | grading review|check ... | drill point|compare|rehearse ... | controls check|stale|period ... | audit check|checkpoint | platform ... | meter run|reconcile ... | v2 ... | v3 ... | v4 ... | v5 | v6 ... | v7 ...")
 	os.Exit(2)
 }
 
@@ -163,8 +164,8 @@ func run(cmd string, args []string) error {
 	if cmd == "event" {
 		return eventCmd(ctx, db, args)
 	}
-	if cmd == "method11" {
-		return methodCmd(ctx, db, args)
+	if cmd == "method11" || cmd == "method13" {
+		return methodCmd(ctx, db, cmd, args)
 	}
 	if cmd == "residency" {
 		return residencyCmd(ctx, db, args)
