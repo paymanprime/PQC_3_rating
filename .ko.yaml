@@ -2,7 +2,7 @@
 # (SOURCE_DATE_EPOCH), static binaries, and a base image pinned by digest. The
 # digest below is refreshed by the weekly refresh-pins workflow; the build
 # refuses the placeholder.
-defaultBaseImage: cgr.dev/chainguard/static@sha256:0000000000000000000000000000000000000000000000000000000000000000
+defaultBaseImage: cgr.dev/chainguard/static@sha256:9616212efb30553fb3426d2ce6dc82ff0c0199b209052683a76401331b654b80
 defaultPlatforms:
   - linux/arm64
 builds:
